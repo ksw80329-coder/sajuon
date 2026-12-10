@@ -80,7 +80,7 @@
   {
     "@context": "https://schema.org",
     "@type": "WebApplication",
-    "name": "사주ON", "alternateName": ["사주온", "사주 ON", "sajuon"],
+    "name": "사주ON", "alternateName": ["사주온", "사주 온", "사주 ON", "SajuON", "sajuon", "sajuon.kr"],
     "url": "https://sajuon.kr",
     "description": "만세력·신살·오행·충합을 종합한 나만의 사주 풀이. 궁합·대운·2027 정미년 신년운세까지 한 번에.",
     "applicationCategory": "LifestyleApplication",
@@ -100,7 +100,7 @@
   </script>
   <!-- OG / 소셜 미리보기 태그 -->
   <meta property="og:type"        content="website">
-  <meta property="og:site_name"   content="사주ON">
+  <meta property="og:site_name"   content="사주온(사주ON)">
   <meta property="og:title"       content="사주ON(사주온) — 2027 정미년 신년운세 · 전통 명리학 사주">
   <meta property="og:description" content="만세력·신살·오행·충합을 종합한 나만의 사주 풀이. 궁합·대운·2027 정미년 신년운세까지 한 번에.">
   <meta property="og:image"       content="https://sajuon.kr/og-image.png?v=2">
@@ -300,7 +300,7 @@
     "@context": "https://schema.org",
     "@type": "WebApplication",
     "name": "사주ON",
-    "alternateName": ["SajuON", "사주온"],
+    "alternateName": ["사주온", "사주 온", "SajuON", "sajuon"],
     "url": "https://sajuon.kr",
     "description": "전통 명리학 사주 심층분석. 무료 만세력·신살·오행·충합 분석, 궁합·대운·2027 정미년 신년운세.",
     "applicationCategory": "LifestyleApplication",
@@ -6047,6 +6047,7 @@ timing은 2~3개, do·dont는 각각 2~3개, basis는 3~5개.`;
           _h('p', { style:{color:HJ.faint,fontSize:'12px',margin:0} }, d)))));
 
   const HomeFooterLight = () => _h('div', { style:{margin:'28px 0 0',paddingTop:'18px',borderTop:`1px solid ${HJ.line}`} },
+    _h('p', { style:{textAlign:'center',color:HJ.sub,fontSize:'12px',margin:'0 0 12px'} }, '사주온(사주ON) — 정통 명리학 사주·궁합·신년운세 사이트'),
     _h('div', { style:{display:'flex',justifyContent:'center',gap:'14px',marginBottom:'14px'} },
       [['회사소개','about'],['이용약관','terms'],['개인정보처리방침','privacy']].map(([t,sc]) => _h('span', { key:sc, onClick:()=>setScreen(sc), style:{color:HJ.sub,fontSize:'11px',cursor:'pointer'} }, t))),
     _h('div', { style:{display:'flex',justifyContent:'center',gap:'14px',marginBottom:'14px',flexWrap:'wrap'} },
@@ -6055,7 +6056,7 @@ timing은 2~3개, do·dont는 각각 2~3개, basis는 3~5개.`;
       '상호 사주ON · 대표 고승우 · 사업자등록번호 294-18-02476', _h('br'),
       '통신판매업신고 2026-경남진주-0110 · 경상남도 진주시 도동천로 48, 104-1504', _h('br'),
       '고객센터 050-6522-1519 · godwk15@naver.com', _h('br'),
-      `© ${new Date().getFullYear()} 사주ON`));
+      `© ${new Date().getFullYear()} 사주온(사주ON) · sajuon.kr`));
 
 
   // ── 사주 목록 화면 ──────────────────────────────
