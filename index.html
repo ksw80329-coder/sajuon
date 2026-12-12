@@ -4729,6 +4729,7 @@ ${dayEl === '금' || dayEl === '수' ? '따뜻한 성질의 음식: 생강차, �
     setLoginMethod(method);
     setUserEmail(resolvedEmail);
     setUserKey(resolvedKey);
+    try { sessionStorage.removeItem('sajuon::home_goal_tab'); localStorage.removeItem('sajuon::home_goal_tab'); } catch (e) {}
     setSavedSajuRaw(acctSaju);
     setSavedPaidSajuRaw(acctPaidSaju);
     setSavedCompatibilityRaw(acctCompatibility);
@@ -5582,8 +5583,9 @@ ${dayEl === '금' || dayEl === '수' ? '따뜻한 성질의 음식: 생강차, �
 
   // 고민으로 찾기: 상품을 '무엇으로 보나'가 아니라 '무엇이 궁금한가'로 진열
   const HomeGoals = () => {
-    const [tab, setTab] = React.useState(() => { try { return localStorage.getItem('sajuon::home_goal_tab') || 'pick'; } catch (e) { return 'pick'; } });
-    const pickTab = (k) => { setTab(k); try { localStorage.setItem('sajuon::home_goal_tab', k); } catch (e) {} track('home_goal_tab_' + k); };
+    // 고른 탭은 이번 방문(탭을 닫기 전)까지만 기억 — 새로 들어오거나 로그인하면 '추천'부터
+    const [tab, setTab] = React.useState(() => { try { return sessionStorage.getItem('sajuon::home_goal_tab') || 'pick'; } catch (e) { return 'pick'; } });
+    const pickTab = (k) => { setTab(k); try { sessionStorage.setItem('sajuon::home_goal_tab', k); } catch (e) {} track('home_goal_tab_' + k); };
     const go = (scr) => () => { setScreen(scr); window.scrollTo(0,0); };
     const compat = (rel) => () => { setCompatRelation(rel); setScreen('compatibility'); window.scrollTo(0,0); };
     const saju = go(savedSaju.length ? 'saju-list' : 'input');
