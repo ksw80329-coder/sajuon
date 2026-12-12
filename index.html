@@ -1790,10 +1790,231 @@ function quickCompat(r1, r2, rel) {
   return { score, grade, chips, line };
 }
 
+
+// ===== 나만의 수묵화 한 장 — 일간이 그림의 주인공, 다섯 기운 비율이 풍경의 비중 (지어낸 그림이 아니라 계산값으로 그림) =====
+// 나만의 수묵화 — 일간(나)이 그림의 주인공, 다섯 기운의 비율이 풍경의 비중이 됨
+// inkScene({ stem:'병', pct:{목,화,토,금,수}, seed }) → SVG 문자열 (글자 없이 그림만, 1080x1350)
+function inkScene(o) {
+  const W = 1080, H = 1350;
+  let s = (o.seed >>> 0) || 1;
+  const rnd = () => { s ^= s << 13; s >>>= 0; s ^= s >>> 17; s ^= s << 5; s >>>= 0; return (s % 100000) / 100000; };
+  const R = (a, b) => a + (b - a) * rnd();
+  const pct = o.pct || {}, P = (k) => (pct[k] || 0) / 100;
+  const stem = o.stem;
+  const f1 = (n) => Math.round(n * 10) / 10;
+  // 1차원 노이즈 능선
+  const ridge = (y0, amp, freq, x0 = -40, x1 = W + 40, step = 18) => {
+    const ph = [R(0, 6), R(0, 6), R(0, 6)], pts = [];
+    for (let x = x0; x <= x1; x += step) {
+      const t = x / W;
+      const y = y0 - amp * (0.55 * Math.sin(t * freq * 6.28 + ph[0]) + 0.3 * Math.sin(t * freq * 13.1 + ph[1]) + 0.15 * Math.sin(t * freq * 29 + ph[2]));
+      pts.push([x, y]);
+    }
+    return pts;
+  };
+  const toPath = (pts, yBottom) => `M${pts[0][0]} ${yBottom} ` + pts.map(([x, y]) => `L${f1(x)} ${f1(y)}`).join(' ') + ` L${pts[pts.length - 1][0]} ${yBottom} Z`;
+  // 봉우리 하나
+  const peak = (cx, base, h, w, lean = 0) => {
+    const pts = [];
+    for (let i = 0; i <= 40; i++) {
+      const t = i / 40, x = cx - w / 2 + w * t;
+      const shape = Math.pow(Math.sin(Math.PI * Math.min(1, Math.max(0, t + lean * (t - 0.5)))), 1.6);
+      const jag = 0.06 * Math.sin(t * 37 + cx) + 0.04 * Math.sin(t * 91 + h);
+      pts.push([x, base - h * shape * (1 + jag)]);
+    }
+    return pts;
+  };
+  const out = [];
+  const defs = `<defs>
+  <filter id="paper"><feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="3" seed="${o.seed % 97}"/><feColorMatrix values="0 0 0 0 0.42  0 0 0 0 0.36  0 0 0 0 0.28  0 0 0 0.07 0"/></filter>
+  <filter id="brush" x="-5%" y="-5%" width="110%" height="110%"><feTurbulence type="fractalNoise" baseFrequency="0.035" numOctaves="3" seed="${o.seed % 53}" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="18"/></filter>
+  <filter id="brushFine" x="-5%" y="-5%" width="110%" height="110%"><feTurbulence type="fractalNoise" baseFrequency="0.12" numOctaves="2" seed="${o.seed % 31}" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="6"/></filter>
+  <filter id="wash" x="-10%" y="-10%" width="120%" height="120%"><feGaussianBlur stdDeviation="6"/></filter>
+  <filter id="mist" x="-30%" y="-80%" width="160%" height="260%"><feGaussianBlur stdDeviation="28"/></filter>
+  <filter id="glow" x="-80%" y="-80%" width="260%" height="260%"><feGaussianBlur stdDeviation="30"/></filter>
+  <linearGradient id="inkV" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1f1c19" stop-opacity=".92"/><stop offset=".35" stop-color="#2b2723" stop-opacity=".55"/><stop offset="1" stop-color="#2b2723" stop-opacity="0"/></linearGradient>
+  <linearGradient id="inkFar" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4a4540" stop-opacity=".5"/><stop offset=".5" stop-color="#5a5550" stop-opacity=".14"/><stop offset="1" stop-color="#5a5550" stop-opacity="0"/></linearGradient>
+  <linearGradient id="water" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5d6b70" stop-opacity=".05"/><stop offset="1" stop-color="#3b4a50" stop-opacity=".35"/></linearGradient>
+  <radialGradient id="sunG"><stop offset="0" stop-color="#c8392b"/><stop offset=".7" stop-color="#b5382a"/><stop offset="1" stop-color="#a3301f"/></radialGradient>
+  <radialGradient id="warm"><stop offset="0" stop-color="#e9a25a" stop-opacity=".9"/><stop offset="1" stop-color="#e9a25a" stop-opacity="0"/></radialGradient>
+  <radialGradient id="moonG"><stop offset="0" stop-color="#fffdf7"/><stop offset=".8" stop-color="#f4efe4"/><stop offset="1" stop-color="#e8e1d2"/></radialGradient>
+</defs>`;
+  // 종이
+  out.push(`<rect width="${W}" height="${H}" fill="#F2EADB"/><rect width="${W}" height="${H}" filter="url(#paper)"/>`);
+  // 하늘 번짐 (계절감)
+  out.push(`<ellipse cx="${R(200, 880)}" cy="${R(180, 320)}" rx="520" ry="170" fill="#d9cfbd" opacity=".35" filter="url(#mist)"/>`);
+
+  const waterLvl = 0.12 + P('수') * 0.55;            // 물 기운 → 물의 높이
+  const horizon = H * (0.78 - Math.min(0.28, waterLvl * 0.42));
+  // ── 해·달·불빛 (화 / 병·정·신) ──
+  const fire = P('화');
+  if (stem === '병' || fire >= 0.25) {
+    const r = stem === '병' ? 120 : 50 + fire * 120, cx = stem === '병' ? W * 0.68 : R(W * 0.6, W * 0.82), cy = stem === '병' ? H * 0.2 : R(H * 0.13, H * 0.22);
+    out.push(`<circle cx="${cx}" cy="${cy}" r="${r * 1.9}" fill="#d9634a" opacity="${stem === '병' ? 0.22 : 0.12}" filter="url(#glow)"/>`);
+    out.push(`<circle cx="${cx}" cy="${cy}" r="${r}" fill="url(#sunG)" opacity="${stem === '병' ? 0.95 : 0.75}" filter="url(#brushFine)"/>`);
+  }
+  if (stem === '신' || stem === '계') {
+    const cx = W * 0.3, cy = H * 0.17, r = stem === '신' ? 92 : 70;
+    out.push(`<circle cx="${cx}" cy="${cy}" r="${r * 2.2}" fill="#ffffff" opacity=".45" filter="url(#glow)"/>`);
+    out.push(`<circle cx="${cx}" cy="${cy}" r="${r}" fill="url(#moonG)" stroke="#bdb4a3" stroke-width="2" opacity=".95"/>`);
+  }
+  // ── 먼 산 (토 기운 → 산의 높이와 수) ──
+  const earth = P('토');
+  const farAmp = 60 + earth * 260;
+  for (let l = 0; l < 2; l++) {
+    const pts = ridge(horizon - 180 - l * 70 - earth * 120, farAmp * (0.8 - l * 0.25), 1.2 + l * 0.6);
+    out.push(`<path d="${toPath(pts, horizon + 40)}" fill="url(#inkFar)" opacity="${0.75 - l * 0.25}" filter="url(#wash)"/>`);
+  }
+  out.push(`<rect x="0" y="${horizon - 220}" width="${W}" height="160" fill="#F2EADB" opacity=".55" filter="url(#mist)"/>`);
+  // ── 주인공 봉우리 (무: 큰 산 / 경: 바위 절벽) ──
+  const mainPeak = (cx, h, w, dark) => {
+    const pts = peak(cx, horizon + 20, h, w, R(-0.3, 0.3));
+    out.push(`<path d="${toPath(pts, horizon + 60)}" fill="url(#inkV)" opacity="${dark}" filter="url(#brush)"/>`);
+    // 준법(주름) 붓질
+    for (let i = 0; i < 9; i++) {
+      const t = R(0.2, 0.8), x = cx - w / 2 + w * t, top = horizon + 20 - h * Math.pow(Math.sin(Math.PI * t), 1.6) + R(10, 40);
+      out.push(`<path d="M${f1(x)} ${f1(top)} q${f1(R(-30, 30))} ${f1(h * 0.25)} ${f1(R(-20, 20))} ${f1(h * R(0.35, 0.6))}" stroke="#1f1c19" stroke-width="${f1(R(2, 5))}" fill="none" opacity="${f1(R(0.25, 0.5))}" stroke-linecap="round" filter="url(#brushFine)"/>`);
+    }
+  };
+  const midCount = 1 + Math.round(earth * 3);
+  for (let i = 0; i < midCount; i++) mainPeak(R(80, W - 80), 140 + earth * 260 * R(0.6, 1), R(260, 460), 0.5);
+  if (stem === '무') mainPeak(W * 0.5, 560, 760, 0.95);
+  if (stem === '경' || P('금') >= 0.3) {
+    const cx = stem === '경' ? W * 0.3 : R(W * 0.15, W * 0.4), h = stem === '경' ? 600 : 300 + P('금') * 300;
+    const top = horizon + 60 - h, w = stem === '경' ? 230 : 160;
+    out.push(`<path d="M${cx - w / 2} ${horizon + 60} L${cx - w * 0.42} ${top + h * 0.35} L${cx - w * 0.2} ${top + h * 0.08} L${cx + w * 0.05} ${top} L${cx + w * 0.3} ${top + h * 0.12} L${cx + w * 0.48} ${top + h * 0.45} L${cx + w / 2} ${horizon + 60} Z" fill="url(#inkV)" opacity=".92" filter="url(#brush)"/>`);
+    for (let i = 0; i < 6; i++) { const y = top + h * R(0.15, 0.8); out.push(`<path d="M${f1(cx - w * R(0.1, 0.4))} ${f1(y)} l${f1(R(30, 70))} ${f1(R(-8, 8))}" stroke="#F2EADB" stroke-width="${f1(R(2, 4))}" opacity=".35" filter="url(#brushFine)"/>`); }
+  }
+  // 산허리 안개
+  out.push(`<rect x="0" y="${horizon - 70}" width="${W}" height="120" fill="#F2EADB" opacity=".75" filter="url(#mist)"/>`);
+  // ── 물 (수 기운 → 물의 높이 / 임: 넓은 바다와 배) ──
+  out.push(`<rect x="0" y="${horizon}" width="${W}" height="${H - horizon}" fill="url(#water)"/>`);
+  const waves = 6 + Math.round(P('수') * 14) + (stem === '임' ? 10 : 0);
+  for (let i = 0; i < waves; i++) {
+    const y = horizon + 30 + R(0, H - horizon - 60), x = R(-40, W), len = R(80, 260);
+    out.push(`<path d="M${f1(x)} ${f1(y)} q${f1(len / 4)} ${f1(-R(4, 10))} ${f1(len / 2)} 0 t${f1(len / 2)} 0" stroke="#3b4a50" stroke-width="${f1(R(1.5, 3.5))}" fill="none" opacity="${f1(R(0.15, 0.4))}" stroke-linecap="round" filter="url(#brushFine)"/>`);
+  }
+  if (stem === '임') {
+    const bx = W * 0.58, by = horizon + (H - horizon) * 0.35;
+    out.push(`<path d="M${bx - 70} ${by} Q${bx} ${by + 26} ${bx + 80} ${by - 4} L${bx + 60} ${by + 10} Q${bx} ${by + 30} ${bx - 55} ${by + 8} Z" fill="#1f1c19" opacity=".85" filter="url(#brushFine)"/><path d="M${bx - 8} ${by - 2} L${bx - 4} ${by - 120}" stroke="#1f1c19" stroke-width="4"/><path d="M${bx - 4} ${by - 115} Q${bx + 50} ${by - 70} ${bx - 2} ${by - 18} Z" fill="#2b2723" opacity=".55" filter="url(#brushFine)"/>`);
+  }
+  // 달 그림자 (신·계)
+  if (stem === '신' || stem === '계') out.push(`<ellipse cx="${W * 0.3}" cy="${horizon + 70}" rx="70" ry="12" fill="#fffdf7" opacity=".6" filter="url(#wash)"/>`);
+  // ── 논밭 (기) ──
+  if (stem === '기') {
+    for (let i = 0; i < 7; i++) {
+      const y = H * 0.72 + i * 42, pts = ridge(y, 18, 0.8, -40, W + 40, 30);
+      out.push(`<path d="${pts.map(([x, yy], j) => (j ? 'L' : 'M') + f1(x) + ' ' + f1(yy)).join(' ')}" stroke="#2b2723" stroke-width="${f1(R(3, 6))}" fill="none" opacity="${0.55 - i * 0.05}" filter="url(#brushFine)"/>`);
+      for (let k = 0; k < 18; k++) out.push(`<path d="M${f1(R(0, W))} ${f1(y + R(6, 30))} l0 -${f1(R(8, 16))}" stroke="#4d5a3a" stroke-width="2" opacity=".35"/>`);
+    }
+  }
+  // ── 소나무 (목 기운 → 나무 수 / 갑: 앞에 크게) ──
+  const pine = (x, base, h, k) => {
+    let d = `M${x} ${base}`, cx = x, cy = base;
+    const segs = 6, bend = R(-60, 60);
+    for (let i = 1; i <= segs; i++) { const nx = x + bend * Math.sin(i / segs * 2.2) + R(-8, 8), ny = base - h * i / segs; d += ` Q${f1((cx + nx) / 2 + R(-14, 14))} ${f1((cy + ny) / 2)} ${f1(nx)} ${f1(ny)}`; cx = nx; cy = ny; }
+    out.push(`<path d="${d}" stroke="#1f1c19" stroke-width="${f1(10 * k)}" fill="none" stroke-linecap="round" filter="url(#brush)"/>`);
+    const tops = 4 + Math.round(3 * k);
+    for (let i = 0; i < tops; i++) {
+      const t = 0.45 + 0.55 * i / tops, px = x + bend * Math.sin(t * 2.2) + R(-60, 60) * k, py = base - h * t;
+      const rx = R(55, 105) * k, ry = R(14, 24) * k, n = 14; let pd = '';
+      for (let j = 0; j <= n; j++) { const a = Math.PI * 2 * j / n, rr = (j % 2 ? 0.72 : 1) * R(0.85, 1.15); pd += (j ? ' L' : 'M') + f1(px + Math.cos(a) * rx * rr) + ' ' + f1(py + Math.sin(a) * ry * rr * (Math.sin(a) > 0 ? 0.6 : 1.1)); }
+      out.push(`<path d="${pd} Z" fill="#1f1c19" opacity="${f1(R(0.72, 0.92))}" filter="url(#brush)"/>`);
+      for (let n = 0; n < 6; n++) out.push(`<path d="M${f1(px + R(-70, 70) * k)} ${f1(py + R(-10, 6))} l${f1(R(-14, 14))} ${f1(R(10, 22) * k)}" stroke="#1f1c19" stroke-width="${f1(2.5 * k)}" opacity=".8"/>`);
+    }
+  };
+  const wood = P('목'), nTrees = Math.round(wood * 6) + (stem === '갑' ? 0 : 0);
+  for (let i = 0; i < nTrees; i++) { const side = i % 2 ? R(W * 0.78, W - 20) : R(20, W * 0.22); pine(side, horizon + R(20, 120), R(200, 330), R(0.45, 0.7)); }
+  if (stem === '갑') pine(W * 0.26, H - 330, 760, 1.2);
+  // ── 풀꽃·매화 (을) ──
+  if (stem === '을' || wood >= 0.3) {
+    const big = stem === '을';
+    const bx = big ? W - 40 : W - 10, by = big ? H * 0.42 : H * 0.55;
+    let d = `M${bx} ${by}`, x = bx, y = by; const pts = [];
+    for (let i = 0; i < 6; i++) { x -= R(70, 120) * (big ? 1 : 0.6); y += R(-40, 40); d += ` L${f1(x)} ${f1(y)}`; pts.push([x, y]); }
+    out.push(`<path d="${d}" stroke="#2b2723" stroke-width="${big ? 9 : 5}" fill="none" stroke-linejoin="round" filter="url(#brush)"/>`);
+    pts.forEach(([px, py]) => { for (let k = 0; k < (big ? 5 : 2); k++) out.push(`<circle cx="${f1(px + R(-30, 30))}" cy="${f1(py + R(-30, 30))}" r="${f1(R(8, 15))}" fill="#c4524a" opacity="${f1(R(0.55, 0.85))}" filter="url(#brushFine)"/>`); });
+  }
+  // ── 등불 (정) ──
+  if (stem === '정') {
+    const hx = W * 0.62, hy = horizon + 10;
+    out.push(`<circle cx="${hx}" cy="${hy - 40}" r="160" fill="url(#warm)" opacity=".55"/>`);
+    out.push(`<path d="M${hx - 70} ${hy} L${hx - 72} ${hy - 50} M${hx + 70} ${hy} L${hx + 72} ${hy - 50}" stroke="#2b2723" stroke-width="5" opacity=".8" filter="url(#brushFine)"/>`);
+    out.push(`<path d="M${hx - 135} ${hy - 44} Q${hx - 40} ${hy - 70} ${hx} ${hy - 118} Q${hx + 40} ${hy - 70} ${hx + 140} ${hy - 40} Q${hx} ${hy - 58} ${hx - 135} ${hy - 44} Z" fill="#2b2723" opacity=".8" filter="url(#brush)"/>`);
+    for (let i = 0; i < 12; i++) { const t = R(-1, 1); out.push(`<path d="M${f1(hx + t * 120)} ${f1(hy - 46 - (1 - Math.abs(t)) * 60)} l${f1(t * 18)} ${f1(R(18, 30))}" stroke="#1f1c19" stroke-width="2.4" opacity=".6"/>`); }
+    out.push(`<rect x="${hx - 20}" y="${hy - 40}" width="40" height="32" fill="#f0b25e" opacity=".9" filter="url(#brushFine)"/><circle cx="${hx}" cy="${hy - 24}" r="60" fill="#f0b25e" opacity=".25" filter="url(#glow)"/>`);
+  }
+  // ── 비 (계) ──
+  if (stem === '계') for (let i = 0; i < 90; i++) { const x = R(0, W), y = R(0, H * 0.85); out.push(`<path d="M${f1(x)} ${f1(y)} l-6 26" stroke="#4a4f55" stroke-width="1.6" opacity="${f1(R(0.15, 0.35))}"/>`); }
+  // ── 앞쪽 물가 언덕과 풀 (화면을 감싸는 액자) ──
+  const shoreY = H - 360, left = rnd() < 0.5;
+  const sx0 = left ? -60 : W * 0.55, sx1 = left ? W * 0.45 : W + 60;
+  const sp = ridge(shoreY, 40, 2.2, sx0, sx1, 14).map(([x, y]) => { const t = (x - sx0) / (sx1 - sx0), fall = left ? t : 1 - t; return [x, y + Math.pow(fall, 2.2) * 120]; });
+  out.push(`<path d="${toPath(sp, H - 220)}" fill="#2b2723" opacity=".78" filter="url(#brush)"/>`);
+  for (let i = 0; i < 28; i++) { const x = R(sx0 + 40, sx1 - 40), base = shoreY + R(-10, 40); out.push(`<path d="M${f1(x)} ${f1(base)} q${f1(R(-10, 10))} -${f1(R(20, 40))} ${f1(R(-18, 18))} -${f1(R(40, 70))}" stroke="#1f1c19" stroke-width="${f1(R(1.6, 3.2))}" fill="none" opacity=".75"/>`); }
+  // 글자 자리: 아래는 종이로 비워둠
+  out.push(`<linearGradient id="fadeB" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#F2EADB" stop-opacity="0"/><stop offset=".45" stop-color="#F2EADB" stop-opacity=".92"/><stop offset="1" stop-color="#F2EADB" stop-opacity="1"/></linearGradient><rect x="0" y="${H - 420}" width="${W}" height="420" fill="url(#fadeB)"/>`);
+  // ── 새 몇 마리 ──
+  for (let i = 0; i < 3; i++) { const x = R(W * 0.35, W * 0.8), y = R(H * 0.25, H * 0.4), w = R(14, 22); out.push(`<path d="M${f1(x - w)} ${f1(y)} q${f1(w / 2)} ${f1(-w / 2)} ${f1(w)} 0 q${f1(w / 2)} ${f1(-w / 2)} ${f1(w)} 0" stroke="#1f1c19" stroke-width="2.6" fill="none" opacity=".7"/>`); }
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}">${defs}${out.join('')}</svg>`;
+}
+
+function inkSeedOf(p) { const str = `${p.name}|${p.year}|${p.month}|${p.day}|${p.hour}`; let h = 2166136261; for (const c of str) { h ^= c.charCodeAt(0); h = Math.imul(h, 16777619); } return (h >>> 0) || 1; }
+function inkCardData(p, r) {
+  const stem = STEMS.korean[r.dsi], d = r.pillars.day, pct = r.fe?.pct || {};
+  return { name: p.name || '', stem, pct, seed: inkSeedOf(p), img: STEM_IMG[stem] || '', ilju: d.stem + d.branch,
+    elLine: ['목','화','토','금','수'].map(k => `${EL_PLAIN[k]} ${pct[k] || 0}%`).join(' · ') };
+}
+const _inkBlobCache = new Map();
+async function inkCardBlob(d) {
+  const key = `${d.seed}_${d.stem}_${d.name}`;
+  if (_inkBlobCache.has(key)) return _inkBlobCache.get(key);
+  const W = 1080, H = 1350;
+  const c = document.createElement('canvas'); c.width = W; c.height = H; const x = c.getContext('2d');
+  const svg = inkScene({ stem: d.stem, pct: d.pct, seed: d.seed });
+  await new Promise((res) => { const im = new Image(); im.onload = () => { x.drawImage(im, 0, 0, W, H); res(); }; im.onerror = () => { x.fillStyle = '#F2EADB'; x.fillRect(0, 0, W, H); res(); };
+    im.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg); });
+  try { await Promise.all([document.fonts.load('900 64px "Noto Serif KR"'), document.fonts.load('600 30px "Noto Serif KR"')]); } catch (e) {}
+  const serif = (w, px) => `${w} ${px}px "Noto Serif KR","Nanum Myeongjo",serif`;
+  x.textBaseline = 'alphabetic'; x.fillStyle = '#6B6056'; x.font = serif(600, 30);
+  x.fillText(`${d.name}님의 수묵화`, 70, H - 236);
+  x.fillStyle = '#231F1C'; let fs = 62; x.font = serif(900, fs);
+  const title = `${d.img} 같은 사람`; while (x.measureText(title).width > W - 300 && fs > 40) { fs -= 2; x.font = serif(900, fs); }
+  x.fillText(title, 70, H - 160);
+  x.fillStyle = '#6B6056'; x.font = serif(600, 25); x.fillText(d.elLine, 70, H - 108);
+  x.fillStyle = '#A39584'; x.font = serif(600, 21); x.fillText('지어낸 그림이 아니라, 내 일간과 다섯 기운 비율로 그렸어요 · sajuon.kr', 70, H - 64);
+  // 일주 도장
+  x.fillStyle = '#B5382A'; const sx = W - 70 - 104, sy = H - 300; x.beginPath(); x.roundRect ? x.roundRect(sx, sy, 104, 150, 8) : x.rect(sx, sy, 104, 150); x.fill();
+  x.fillStyle = '#FBF6EC'; x.font = serif(900, 52); x.textAlign = 'center'; x.fillText(d.ilju[0], sx + 52, sy + 66); x.fillText(d.ilju[1], sx + 52, sy + 128); x.textAlign = 'left';
+  const blob = await new Promise(res => c.toBlob(res, 'image/png'));
+  _inkBlobCache.set(key, blob);
+  return blob;
+}
+async function shareInkCard(d) {
+  try {
+    const blob = await inkCardBlob(d);
+    const file = new File([blob], `sajuon-sumukhwa-${d.ilju}.png`, { type: 'image/png' });
+    if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: '내 사주로 그린 수묵화', text: '내 사주로 그린 수묵화 한 장 · sajuon.kr' }); return; }
+    const url = URL.createObjectURL(blob); const a = document.createElement('a'); a.href = url; a.download = file.name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 4000);
+  } catch (e) { if (e && e.name !== 'AbortError') alert('그림을 저장하지 못했어요. 화면을 길게 눌러 저장하거나 캡처해 주세요.'); }
+}
+function InkCard({ p, r, compact }) {
+  const d = React.useMemo(() => inkCardData(p, r), [p.name, p.year, p.month, p.day, p.hour]);
+  const [url, setUrl] = React.useState(null);
+  React.useEffect(() => { let dead = false, u = null; inkCardBlob(d).then(b => { if (dead || !b) return; u = URL.createObjectURL(b); setUrl(u); }).catch(() => {}); return () => { dead = true; if (u) URL.revokeObjectURL(u); }; }, [d.seed, d.stem]);
+  return _h('div', { style:{maxWidth: compact ? '300px' : '380px', margin:'0 auto 14px'} },
+    _h('div', { style:{position:'relative',width:'100%',aspectRatio:'1080 / 1350',borderRadius:'10px',overflow:'hidden',background:'#F2EADB',boxShadow:'0 8px 28px rgba(0,0,0,0.28)'} },
+      url ? _h('img', { src:url, alt:`${d.name}님의 사주로 그린 수묵화`, style:{width:'100%',height:'100%',display:'block'} })
+          : _h('div', { style:{position:'absolute',inset:0,display:'flex',alignItems:'center',justifyContent:'center',color:'#A39584',fontSize:'13px'} }, '먹을 갈고 있어요…')),
+    _h('div', { style:{display:'flex',gap:'8px',marginTop:'10px'} },
+      _h('button', { onClick:()=>{ track('ink_share'); shareInkCard(d); }, style:{flex:1,padding:'12px',borderRadius:'12px',border:'none',cursor:'pointer',fontWeight:800,fontSize:'14px',background:'#F2EADB',color:'#231F1C'} }, '🖌️ 저장·공유하기')),
+    _h('p', { style:{color:'rgba(255,255,255,0.4)',fontSize:'11px',textAlign:'center',margin:'8px 0 0',lineHeight:1.6,wordBreak:'keep-all'} }, '그림의 주인공은 나를 뜻하는 글자(일간), 산·물·나무·해·바위의 비중은 내 사주의 다섯 기운 비율이에요. 같은 사주면 언제 봐도 같은 그림이 나와요.'));
+}
+
 // ===== 사주온 마스코트: 별을 물어다 주는 까치 '온까치' =====
 // 마스코트 그림은 사이트 루트의 mascot.png 를 씀 (파일이 없으면 그림 자리는 자동으로 숨김/기존 도장으로 대체)
 const MASCOT_SRC = '/mascot.png';
-const BRAND_LINE = '반가운 소식을 물어오는 까치 사주, 사주온';
+const BRAND_LINE = '지어내지 않는 사주 — 계산은 정확하게, 풀이는 쉬운 말로';
 const _kk = { ok: null, subs: new Set() };
 try { const im = new Image(); im.onload = () => { _kk.ok = true; _kk.subs.forEach(f => f()); }; im.onerror = () => { _kk.ok = false; _kk.subs.forEach(f => f()); }; im.src = MASCOT_SRC; } catch (e) { _kk.ok = false; }
 function useMascotReady() {
@@ -5456,9 +5677,9 @@ ${dayEl === '금' || dayEl === '수' ? '따뜻한 성질의 음식: 생강차, �
     return _h(React.Fragment, null,
       _h('div', { style:{display:'flex',alignItems:'flex-start',justifyContent:'space-between',margin:'10px 0 18px'} },
         _h('div', null,
-          _h('p', { style:{color:HJ.red,fontSize:'12px',fontWeight:700,letterSpacing:'1px',margin:'0 0 10px',fontFamily:SERIF} }, '반가운 소식을 물어오는 까치 사주'),
+          _h('p', { style:{color:HJ.red,fontSize:'12px',fontWeight:700,letterSpacing:'1px',margin:'0 0 10px',fontFamily:SERIF} }, '지어내지 않는 사주 · 내 사주로 그린 수묵화'),
           _h('h1', { className:'hj-ink', style:{fontFamily:SERIF,fontWeight:900,fontSize:'30px',lineHeight:1.3,letterSpacing:'-1px',margin:0,color:HJ.ink,animationDelay:'.05s'} }, '태어난 날이', _h('br'), '말해주는 나'),
-          _h('p', { style:{color:HJ.sub,fontSize:'14px',lineHeight:1.6,margin:'10px 0 0'} }, '정확하게 계산하고 쉬운 말로 풀어요', _h('br'), _h('b', { style:{color:HJ.teal} }, '30초면 무료로'), ' 나와요')),
+          _h('p', { style:{color:HJ.sub,fontSize:'14px',lineHeight:1.6,margin:'10px 0 0'} }, '좋은 날·조심할 달은 계산으로 정하고, 풀이는 쉬운 말로.', _h('br'), '내 사주로 그린 수묵화까지 ', _h('b', { style:{color:HJ.teal} }, '30초면 무료로'), ' 나와요')),
         _h(MascotMark, { size:84, bob:true, fallback: _h('div', { className:'hj-stamp' }, _h(Seal, { size: 58 })) })
       ),
       _h('div', { className:'hj-rise', style:hjCard({padding:'18px 16px', animationDelay:'.15s'}) },
@@ -5571,6 +5792,13 @@ ${dayEl === '금' || dayEl === '수' ? '따뜻한 성질의 음식: 생강차, �
     const saju = go(savedSaju.length ? 'saju-list' : 'input');
     const worry = (c) => () => { setWorryCat(c); setScreen('worry'); window.scrollTo(0,0); };
     const mini = (k) => () => { setMiniKind(k); setScreen('mini'); window.scrollTo(0,0); };
+    const openInk = () => {
+      const a = getActivePid(); const pp = savedSaju.find(x => String(x.id) === String(a)) || savedSaju[0];
+      if (!pp) { setScreen('input'); window.scrollTo(0,0); return; }
+      setCurrentInput({ name:pp.name, gender:pp.gender, calendar:pp.calendar, year:pp.year, month:pp.month, day:pp.day, hour:pp.hour, minute:pp.minute });
+      setCurrentResult(pp.result || analyzeSaju(+pp.year, +pp.month, +pp.day, (pp.hour===''||pp.hour==null||pp.hour==='unknown') ? null : +pp.hour, pp.minute ? +pp.minute : null, pp.calendar === '음력' || pp.isLunar === true, pp.isLeapMonth || false));
+      setScreen('free-result'); window.scrollTo(0,0);
+    };
     const yp = yearlyPrice().stars, yWas = yearlyPromoOn() ? PRICES.yearly : null;
     const I = {
       wAny:    { q:'내 고민 하나, 사주로 판정받기', p:'고민 하나 풀이 · 된다/어렵다 + 좋은 달', st:PRICES.worry, on:worry('etc'), tag:'NEW' },
@@ -5588,6 +5816,7 @@ ${dayEl === '금' || dayEl === '수' ? '따뜻한 성질의 음식: 생강차, �
       rMoney:  { q:'돈이 붙는 시기는 언제일까?', p:'대운 인생 지도 · 10년 단위 흐름', st:PRICES.roadmap, on:go('roadmap') },
       cBiz:    { q:'이 사람과 같이 일해도 될까?', p:'궁합 · 직장/비즈니스', st:PRICES.compat, on:compat('business') },
       yYear:   { q:`${FORTUNE_YEAR} ${FORTUNE_GANJI.kr}년, 나에게 어떤 해일까?`, p:`${FORTUNE_YEAR} 신년운세 · ${FORTUNE_YEAR}년 1월~${FORTUNE_YEAR+1}년 1월`, st:yp, was:yWas, on:go('yearly') },
+      fInk:    { q:'내 사주로 그린 수묵화 한 장', p:'무료 · 일간과 다섯 기운으로 그린 나만의 그림', free:true, on:openInk, tag:'NEW' },
       fInvite: { q:'친구에게 궁합 초대장 보내기', p:'무료 · 받은 친구가 생년월일만 넣으면 끝', free:true, on:go('invite-make'), tag:'NEW' },
       mMonth:  { q:'이번 달, 좋은 날과 조심할 날은?', p:'한 가지 풀이 · 이달의 운세', st:PRICES.mini, on:mini('month'), tag:'NEW' },
       mLove:   { q:'요즘 내 연애운, 언제 풀릴까?', p:'한 가지 풀이 · 연애운과 인연 드는 달', st:PRICES.mini, on:mini('love'), tag:'NEW' },
@@ -5606,13 +5835,13 @@ ${dayEl === '금' || dayEl === '수' ? '따뜻한 성질의 음식: 생강차, �
       cFriend: { q:'이 친구, 오래 갈 인연일까?', p:'궁합 · 친구', st:PRICES.compat, on:compat('friend') },
     };
     const TABS = [
-      ['pick','추천', [I.mMonth, I.fInvite, I.wAny, I.cLove, I.yYear, I.mLove, I.sMe, I.fRank]],
+      ['pick','추천', [I.fInk, I.mMonth, I.fInvite, I.wAny, I.cLove, I.yYear, I.mLove, I.sMe]],
       ['love','연애·궁합', [I.mLove, I.fInvite, I.wLove, I.cLove, I.yLove, I.sLove, I.fSinsal, I.fLove]],
       ['work','돈·일', [I.mTaeil, I.wWork, I.wMoney, I.yWork, I.sWork, I.rMoney, I.cBiz]],
       ['year','올해 운세', [I.yYear, I.mMonth, I.fRank, I.kYear, I.dToday, I.fDdi]],
-      ['me','나라는 사람', [I.sMe, I.rPeak, I.fIlju, I.fSaju]],
+      ['me','나라는 사람', [I.fInk, I.sMe, I.rPeak, I.fIlju, I.fSaju]],
       ['family','가족·친구', [I.fInvite, I.wChild, I.wPeople, I.cParent, I.cSib, I.cFriend]],
-      ['free','무료', [I.fInvite, I.fRank, I.fSinsal, I.fSaju, I.dToday, I.fDdi, I.fIlju, I.fLove]],
+      ['free','무료', [I.fInk, I.fInvite, I.fRank, I.fSinsal, I.fSaju, I.dToday, I.fDdi, I.fIlju, I.fLove]],
     ];
     const cur = TABS.find(t => t[0] === tab) || TABS[0];
     const row = (it, i) => {
@@ -6982,6 +7211,8 @@ timing은 2~3개, do·dont는 각각 2~3개, basis는 3~5개.`;
       _h(S('DisclaimerBar', DisclaimerBar)),
       _h(S('PersonSwitcher', PersonSwitcher), { kind:'paidSaju', currentId: (savedSaju.find(x => x.name === inp.name && String(x.year) === String(inp.year) && String(x.month) === String(inp.month) && String(x.day) === String(inp.day)) || {}).id }),
       _h('p', { style:{color:'rgba(255,255,255,0.35)',fontSize:'12px',marginBottom:'16px',textAlign:'center'} }, '정밀 만세력 계산 결과 · 신살 포함'),
+      _h('p', { style:{color:'#F2EADB',fontSize:'13px',fontWeight:800,textAlign:'center',margin:'0 0 10px',letterSpacing:'1px'} }, '🖌️ ' + inp.name + '님의 사주로 그린 수묵화'),
+      _h(InkCard, { p: inp, r, compact: true }),
       _h('div', { style:{background:'rgba(255,255,255,0.05)',borderRadius:'20px',border:'1px solid rgba(255,255,255,0.08)',padding:'18px',display:'flex',alignItems:'center',gap:'14px',marginBottom:'12px'} },
         _h('div', { style:{width:'52px',height:'52px',borderRadius:'50%',background:inp.gender==='여성'?'linear-gradient(135deg,#ec4899,#f43f5e)':'linear-gradient(135deg,#3b82f6,#0ea5e9)',display:'flex',alignItems:'center',justifyContent:'center',fontSize:'18px',fontWeight:'900',flexShrink:0,color:'white',letterSpacing:'-1px'} }, inp.gender === '여성' ? '♀' : '♂'),
         _h('div', null,
