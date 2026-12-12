@@ -2568,41 +2568,7 @@ function App() {
             // 결제 금액 검증
             // 카카오페이 모바일: imp_uid로 서버 검증 / 토스: tossAmount로 클라이언트 검증
             // 토스페이 직가맹: 서버에 승인 요청 후 충전
-            if (isTossComplete && tossPaymentKeyDirect && tossOrderIdDirect && tossAmountDirect) {
-              (function() {
-                var safeKey = (session && session.key) || userKey;
-                var pendingRaw = sessionStorage.getItem('sajuon_pending_payment');
-                var pendingToss = pendingRaw ? JSON.parse(pendingRaw) : null;
-                sessionStorage.removeItem('sajuon_pending_payment');
-                var addStars = (pendingToss && pendingToss.product && pendingToss.product.stars) || 0;
-                var addMoons = (pendingToss && pendingToss.product && pendingToss.product.moons) || 0;
-                fetch(AI_SERVER + '/toss/confirm', {
-                  method: 'POST',
-                  headers: { 'Content-Type': 'application/json' },
-                  body: JSON.stringify({
-                    paymentKey: tossPaymentKeyDirect,
-                    orderId: tossOrderIdDirect,
-                    amount: parseInt(tossAmountDirect)
-                  })
-                })
-                .then(function(r){ return r.json(); })
-                .then(function(data){
-                  if (!data.success) { alert('결제 승인 실패: ' + data.message); return; }
-                  if (safeKey) cloudAdjust(safeKey, addStars, addMoons);
-                  setStars(function(prev){ var next=prev+addStars; if(safeKey) saveUserData(safeKey,'stars',next); return next; });
-                  if (addMoons > 0) setMoons(function(prev){ var next=prev+addMoons; if(safeKey) saveUserData(safeKey,'moons',next); return next; });
-                  alert('✅ 충전 완료!\n⭐ ' + addStars + '별' + (addMoons>0?' + 🌙 '+addMoons+'달':'') + ' 지급되었습니다.');
-                  window.history.replaceState({}, '', window.location.pathname);
-                })
-                .catch(function(e){
-                  console.error('토스 승인 오류:', e);
-                  alert('결제 승인 중 오류가 발생했습니다. 고객센터에 문의해주세요.');
-                });
-              })();
-              return;
-            }
-
-
+            // (예전 토스페이먼츠 직접 승인 경로는 제거 — 아래에서 서버 검증만 거쳐 지급)
             const verifyAndComplete = async () => {
               // 0) 토스페이 직가맹 - autoExecute:true로 이미 승인됨, 바로 통과
               if (isTossComplete) {
@@ -2650,9 +2616,9 @@ function App() {
                   return;
                 }
               }
-              // 2) 토스페이먼츠: URL 파라미터 amount로 검증
-              else if (!isTossComplete && tossAmount && parseInt(tossAmount) !== pending.product.price) {
-                alert('결제 금액 불일치. 고객센터에 문의해주세요.');
+              // 2) 서버 검증 정보(imp_uid / 토스페이 주문번호)가 없으면 지급하지 않음 — 주소만 바꿔 공짜로 열람하는 것 방지
+              else {
+                alert('결제 확인 정보를 찾을 수 없어요. 결제가 완료됐다면 고객센터로 문의해주세요.');
                 return;
               }
               // ── 검증 통과 → 충전/구매 처리 ──
