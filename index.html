@@ -1807,6 +1807,11 @@ function MascotMark({ size = 48, bob, fallback = null }) {
   return _h('img', { src: MASCOT_SRC, width: size, height: size, alt: '사주온 마스코트', className: bob ? 'kk-bob' : undefined, style:{ flexShrink:0, display:'block', objectFit:'contain' } });
 }
 
+// ===== 마지막으로 고른 사람 — 어느 화면에 가도 이 사람이 먼저 선택됨 =====
+const ACTIVE_PID_KEY = 'sajuon::active_pid';
+const getActivePid = () => { try { return localStorage.getItem(ACTIVE_PID_KEY) || localStorage.getItem('sajuon::home_person') || ''; } catch (e) { return ''; } };
+const rememberPid = (id) => { try { if (id != null && id !== '' && typeof id !== 'function') localStorage.setItem(ACTIVE_PID_KEY, String(id)); } catch (e) {} };
+
 // 명리 근거 접기: 본문은 쉬운 말, 근거는 궁금한 사람만 펼쳐보기
 function BasisFold({ items, tone }) {
   const [open, setOpen] = React.useState(false);
@@ -2349,7 +2354,9 @@ function App() {
   const [purchases, setPurchases] = useState(() => session ? loadUserData(session.key, 'purchases', []) : []);
   
   // 궁합 관련 state
-  const [compatPerson1, setCompatPerson1] = useState('');
+  const _validPid = (id) => (id && (session ? loadUserData(session.key, 'savedSaju', []) : []).some(x => String(x.id) === String(id))) ? String(id) : '';
+  const [compatPerson1, setCompatPerson1Raw] = useState(() => _validPid(getActivePid()));
+  const setCompatPerson1 = (v) => { setCompatPerson1Raw(v); rememberPid(v); };
   const [compatPerson2, setCompatPerson2] = useState('');
   const [compatRelation, setCompatRelation] = useState('');
   const [returnScreen, setReturnScreen] = useState(null);
@@ -2358,10 +2365,13 @@ function App() {
   const savedPaidSaju = React.useMemo(() => withFreshResults(savedPaidSajuStored), [savedPaidSajuStored]);
   
   // 신년운세 관련 state
-  const [yearlyPerson, setYearlyPerson] = useState('');
+  // 화면별 선택(신년·대운·궁합·홈)은 모두 '마지막으로 고른 사람'에서 시작하고, 바꾸면 그 사람을 기억
+  const [yearlyPerson, setYearlyPersonRaw] = useState(() => _validPid(getActivePid()));
+  const setYearlyPerson = (v) => { setYearlyPersonRaw(v); rememberPid(v); };
   const _latest = React.useRef({});
   // 홈에서 고른 사람 (대시보드와 '무료로 읽어보기'가 함께 씀)
-  const [homePid, setHomePid] = useState(() => { try { return localStorage.getItem('sajuon::home_person') || ''; } catch (e) { return ''; } });
+  const [homePid, setHomePidRaw] = useState(() => getActivePid());
+  const setHomePid = (v) => { setHomePidRaw(v); rememberPid(v); };
   const [yearlyViewYear, setYearlyViewYear] = useState(FORTUNE_YEAR);
   const [savedYearly, setSavedYearlyRaw] = useState(() => session ? loadUserData(session.key, 'savedYearly', []) : []);
   const [savedKeycard, setSavedKeycardRaw] = useState(() => session ? loadUserData(session.key, 'savedKeycard', []) : []);
@@ -2372,7 +2382,8 @@ function App() {
   const [worryId, setWorryId] = useState(() => { try { return localStorage.getItem('sajuon::worry_id') || ''; } catch (e) { return ''; } });
   const [worryCat, setWorryCat] = useState('');
   const [savedRoadmap, setSavedRoadmapRaw] = useState(() => session ? loadUserData(session.key, 'savedRoadmap', []) : []);
-  const [roadmapPerson, setRoadmapPerson] = useState(null); // career|love|money|health|move
+  const [roadmapPerson, setRoadmapPersonRaw] = useState(() => _validPid(getActivePid()) || null);
+  const setRoadmapPerson = (v) => { setRoadmapPersonRaw(v); rememberPid(v); };
   
   // 아코디언 열림 상태
   const [openAccordions, setOpenAccordions] = useState({});
@@ -4307,7 +4318,8 @@ ${dayEl === '금' || dayEl === '수' ? '따뜻한 성질의 음식: 생강차, �
   };
   const HomeDailyFortuneCTABody = () => {
     // 선택된 사주 (드롭다운 or 단일)
-    const [selId, setSelId] = React.useState(savedSaju[0].id);
+    const [selId, setSelIdRaw] = React.useState(() => (() => { const a = getActivePid(); return (a && savedSaju.some(s => String(s.id) === String(a))) ? a : (savedSaju[0] ? String(savedSaju[0].id) : ''); })());
+    const setSelId = (v) => { setSelIdRaw(v); rememberPid(v); };
     const [localFortune, setLocalFortune] = React.useState(null);
     const [localLoading, setLocalLoading] = React.useState(false);
     const [showDrop, setShowDrop] = React.useState(false);
@@ -5113,8 +5125,9 @@ ${dayEl === '금' || dayEl === '수' ? '따뜻한 성질의 음식: 생강차, �
 
   // ========== 오늘의 운세 전용 화면 ==========
   const DailyFortuneScreen = () => {
-    const curPersonId = React.useRef(savedSaju.length > 0 ? savedSaju[0].id : null);
-    const [selId, setSelId] = React.useState(savedSaju.length > 0 ? savedSaju[0].id : null);
+    const curPersonId = React.useRef((() => { const a = getActivePid(); return (a && savedSaju.some(s => String(s.id) === String(a))) ? a : (savedSaju[0] ? String(savedSaju[0].id) : ''); })() || null);
+    const [selId, setSelIdRaw] = React.useState(() => curPersonId.current);
+    const setSelId = (v) => { setSelIdRaw(v); rememberPid(v); };
     const [fortune, setFortune] = React.useState(null);
     const [loading, setLoading] = React.useState(false);
     const today = new Date();
@@ -5468,9 +5481,10 @@ ${dayEl === '금' || dayEl === '수' ? '따뜻한 성질의 음식: 생강차, �
 
   // 돌아온 사람: 나의 오늘 · 올해 · 지금 대운 · 일주
   const HomeDashboard = () => {
-    const pid = (homePid && savedSaju.some(s => String(s.id) === String(homePid))) ? homePid : String(savedSaju[0].id);
+    const _ap = getActivePid() || homePid;
+    const pid = (_ap && savedSaju.some(s => String(s.id) === String(_ap))) ? String(_ap) : String(savedSaju[0].id);
     const person = savedSaju.find(s => String(s.id) === String(pid)) || savedSaju[0];
-    const pick = (id) => { setHomePid(String(id)); try { localStorage.setItem('sajuon::home_person', String(id)); } catch (e) {} };
+    const pick = (id) => { setHomePid(String(id)); };
     const r = React.useMemo(() => person.result || analyzeSaju(person.year, person.month, person.day, person.hour, person.minute, (person.calendar === '음력' || person.isLunar === true), person.isLeapMonth || false), [person.id]);
     const now = new Date();
     const today = React.useMemo(() => { try { return analyzeSaju(now.getFullYear(), now.getMonth()+1, now.getDate(), 12, 0, false, false).pillars.day; } catch (e) { return null; } }, [now.toDateString()]);
@@ -6004,8 +6018,9 @@ top은 정확히 5개, fix는 3개.`;
 
   const MiniScreen = () => {
     const [kind, setKind] = React.useState(() => miniKind || 'month');
-    const firstPid = (yearlyPerson && savedSaju.some(s => String(s.id) === String(yearlyPerson))) ? String(yearlyPerson) : (savedSaju[0] ? String(savedSaju[0].id) : '');
-    const [pid, setPid] = React.useState(firstPid);
+    const firstPid = (() => { const a = getActivePid(); return (a && savedSaju.some(s => String(s.id) === String(a))) ? a : (savedSaju[0] ? String(savedSaju[0].id) : ''); })();
+    const [pid, setPidRaw] = React.useState(firstPid);
+    const setPid = (v) => { setPidRaw(v); rememberPid(v); };
     const now = new Date();
     const [which, setWhich] = React.useState(now.getDate() >= 25 ? 'next' : 'this');
     const [purpose, setPurpose] = React.useState('move');
@@ -6216,8 +6231,9 @@ top은 정확히 5개, fix는 3개.`;
   };
 
   const WorryScreen = () => {
-    const firstPid = (yearlyPerson && savedSaju.some(s => String(s.id) === String(yearlyPerson))) ? String(yearlyPerson) : (savedSaju[0] ? String(savedSaju[0].id) : '');
-    const [pid, setPid] = React.useState(firstPid);
+    const firstPid = (() => { const a = getActivePid(); return (a && savedSaju.some(s => String(s.id) === String(a))) ? a : (savedSaju[0] ? String(savedSaju[0].id) : ''); })();
+    const [pid, setPidRaw] = React.useState(firstPid);
+    const setPid = (v) => { setPidRaw(v); rememberPid(v); };
     const [cat, setCat] = React.useState(worryCat || 'love');
     const [q, setQ] = React.useState('');
     const catRow = WORRY_CATS.find(c => c[0] === cat) || WORRY_CATS[0];
@@ -6515,7 +6531,7 @@ timing은 2~3개, do·dont는 각각 2~3개, basis는 3~5개.`;
   const SEO_BR = ['ja','chuk','in','myo','jin','sa','o','mi','sin','yu','sul','hae'];
   const HomeReads = () => {
     let person = null;
-    person = savedSaju.find(x => String(x.id) === String(homePid)) || savedSaju[0] || null;
+    person = savedSaju.find(x => String(x.id) === String(getActivePid() || homePid)) || savedSaju[0] || null;
     const r = person && person.result;
     const yb = r?.pillars?.year?.bi, dp = r?.pillars?.day;
     const tiles = [
@@ -6648,6 +6664,7 @@ timing은 2~3개, do·dont는 각각 2~3개, basis는 3~5개.`;
                 const ageNum = new Date().getFullYear() - saju.year + 1;
                 const isPaid = savedPaidSaju.some(p => p.name === saju.name && String(p.year) === String(saju.year) && String(p.month) === String(saju.month) && String(p.day) === String(saju.day));
                 const goView = () => {
+                  rememberPid(saju.id); setHomePidRaw(String(saju.id));
                   const input = { name:saju.name, gender:saju.gender, year:saju.year, month:saju.month, day:saju.day, hour:saju.hour, minute:saju.minute, calendar:saju.calendar };
                   setCurrentInput(input);
                   if (isPaid) {
@@ -7701,6 +7718,11 @@ timing은 2~3개, do·dont는 각각 2~3개, basis는 3~5개.`;
   };
 
   const CompatibilityScreen = () => {
+    // 첫 번째 사람은 '마지막으로 고른 사람'으로 (두 번째 사람과 같으면 그대로 둠)
+    React.useEffect(() => {
+      const a = getActivePid();
+      if (a && String(a) !== String(compatPerson1) && String(a) !== String(compatPerson2) && savedSaju.some(x => String(x.id) === String(a))) setCompatPerson1Raw(String(a));
+    }, []);
     return _h('div', { style:{minHeight:'100vh',background:'#070514',paddingBottom:'112px',position:'relative',overflow:'hidden'} },
       _h(S('StarBg', StarBg)),
       _h('div', { style:{padding:'0 16px',position:'relative',zIndex:1} },
@@ -10255,7 +10277,8 @@ ${isSangsaeng
 
   // ===== 대운 인생 지도 입력 =====
   const RoadmapScreen = () => {
-    const [selPerson, setSelPerson] = React.useState(() => (roadmapPerson && savedSaju.some(s => String(s.id) === String(roadmapPerson))) ? roadmapPerson : (savedSaju.length > 0 ? savedSaju[0].id : null));
+    const [selPerson, setSelPersonRaw] = React.useState(() => (() => { const a = getActivePid(); return (a && savedSaju.some(s => String(s.id) === String(a))) ? a : (savedSaju[0] ? String(savedSaju[0].id) : ''); })() || null);
+    const setSelPerson = (v) => { setSelPersonRaw(v); rememberPid(v); };
 
     const handleStart = () => {
       if (!selPerson) { alert('사주를 선택해주세요.'); return; }
@@ -10901,7 +10924,8 @@ ${dwBlocks}
   // ===== 대운풀이 화면 =====
   // ── 신년운세 선택 화면 ──────────────────────────────────────────
   const YearlyScreen = () => {
-    const [selPerson, setSelPerson] = React.useState(() => (yearlyPerson && savedSaju.some(s => String(s.id) === String(yearlyPerson))) ? yearlyPerson : (savedSaju.length > 0 ? savedSaju[0].id : null));
+    const [selPerson, setSelPersonRaw] = React.useState(() => (() => { const a = getActivePid(); return (a && savedSaju.some(s => String(s.id) === String(a))) ? a : (savedSaju[0] ? String(savedSaju[0].id) : ''); })() || null);
+    const setSelPerson = (v) => { setSelPersonRaw(v); rememberPid(v); };
 
     const handleStart = () => {
       if (!selPerson) { alert('사주를 선택해주세요.'); return; }
@@ -11100,7 +11124,8 @@ ${dwBlocks}
   // ===== ⭐1별 맛보기: 올해 키워드 카드 =====
   const KEYCARD_PRODUCT = { name: `${FORTUNE_YEAR} 키워드 카드`, price: won(PRICES.keycard), stars: PRICES.keycard, type: 'keycard' };
   const KeycardScreen = () => {
-    const [sel, setSel] = React.useState(() => (yearlyPerson && savedSaju.some(s => String(s.id) === String(yearlyPerson))) ? yearlyPerson : (savedSaju[0]?.id || ''));
+    const [sel, setSelRaw] = React.useState(() => (() => { const a = getActivePid(); return (a && savedSaju.some(s => String(s.id) === String(a))) ? a : (savedSaju[0] ? String(savedSaju[0].id) : ''); })());
+    const setSel = (v) => { setSelRaw(v); rememberPid(v); };
     const paid = (id) => savedKeycard.some(k => String(k.personId) === String(id) && Number(k.year) === FORTUNE_YEAR);
     const start = () => {
       if (!sel) { alert('사주를 선택해주세요.'); return; }
@@ -11475,9 +11500,8 @@ ${dwBlocks}
   };
 
   const DaewoonScreen = () => {
-    const [selectedPerson, setSelectedPerson] = React.useState(
-      savedSaju.length > 0 ? savedSaju[0].id : null
-    );
+    const [selectedPerson, setSelectedPersonRaw] = React.useState(() => (() => { const a = getActivePid(); return (a && savedSaju.some(s => String(s.id) === String(a))) ? a : (savedSaju[0] ? String(savedSaju[0].id) : ''); })() || null);
+    const setSelectedPerson = (v) => { setSelectedPersonRaw(v); rememberPid(v); };
     const [daewoonData, setDaewoonData] = React.useState(null);
     const [loading, setLoading] = React.useState(false);
     const [expandedIdx, setExpandedIdx] = React.useState(null);
