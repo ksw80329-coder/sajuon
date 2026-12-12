@@ -11,6 +11,10 @@
 
   <!-- SEO: Canonical URL -->
   <link rel="canonical" href="https://sajuon.kr">
+  <link rel="preconnect" href="https://esm.sh" crossorigin>
+  <link rel="modulepreload" href="https://esm.sh/react@18.3.1" crossorigin>
+  <link rel="modulepreload" href="https://esm.sh/react-dom@18.3.1/client" crossorigin>
+  <link rel="modulepreload" href="https://esm.sh/@fullstackfamily/manseryeok@1.0.8?bundle" crossorigin>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=Noto+Serif+KR:wght@600;700;900&display=swap" rel="stylesheet">
 
@@ -317,10 +321,14 @@
 
 </head>
 <body style="color:#231F1C">
-<div id="app"><div style="max-width:512px;margin:0 auto;padding:80px 18px 40px;font-family:'Noto Sans KR',sans-serif;color:#231F1C;line-height:1.7">
-  <h1 style="font-family:'Noto Serif KR',serif;font-size:26px;margin:0 0 8px">사주ON(사주온) — 2027 정미년 신년운세·무료 사주·궁합</h1>
-  <p style="color:#6B6056;margin:0 0 14px">생년월일만 입력하면 만세력, 일주 성격, 오행과 용신, 대운 흐름까지 무료로 확인할 수 있어요. 신살·합충을 근거로 풀이하는 정통 명리 사주 서비스예요.</p>
-  <p style="margin:0"><a href="/2027-ddi/">2027년 띠별 운세</a> · <a href="/ilju/">60일주 성격</a> · <a href="/gunghap/">띠 궁합</a> · <a href="/sinsal/">신살 풀이</a></p>
+<div id="app"><div style="min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:40px 22px;box-sizing:border-box;background:#F3ECDF;font-family:'Noto Sans KR',sans-serif;color:#231F1C;text-align:center">
+  <style>@keyframes spBreath{0%,100%{transform:scale(1);opacity:1}50%{transform:scale(1.06);opacity:.85}}@keyframes spDot{0%,80%,100%{opacity:.2}40%{opacity:1}}.sp-dot{animation:spDot 1.4s infinite}.sp-dot:nth-child(2){animation-delay:.2s}.sp-dot:nth-child(3){animation-delay:.4s}</style>
+  <div style="width:76px;height:76px;border-radius:14px;background:#B5382A;color:#FBF6EC;display:flex;flex-direction:column;align-items:center;justify-content:center;font-family:'Noto Serif KR',serif;font-weight:900;line-height:1.05;font-size:22px;box-shadow:0 6px 20px rgba(181,56,42,.25);animation:spBreath 2.2s ease-in-out infinite">四柱<span style="font-size:17px">ON</span></div>
+  <p style="font-family:'Noto Serif KR',serif;font-weight:700;font-size:17px;margin:18px 0 4px">사주를 펼치는 중<span class="sp-dot">.</span><span class="sp-dot">.</span><span class="sp-dot">.</span></p>
+  <p style="color:#A39584;font-size:12px;margin:0 0 36px">지어내지 않는 사주 — 계산은 정확하게, 풀이는 쉬운 말로</p>
+  <h1 style="font-size:12px;font-weight:600;color:#A39584;margin:0 0 4px">사주ON(사주온) — 2027 정미년 신년운세·무료 사주·궁합</h1>
+  <p style="color:#B5AA9A;font-size:11px;line-height:1.6;max-width:420px;margin:0 0 8px">생년월일만 입력하면 만세력, 일주 성격, 오행과 용신, 대운 흐름까지 무료로 확인할 수 있어요. 신살·합충을 근거로 풀이하는 정통 명리 사주 서비스예요.</p>
+  <p style="font-size:11px;margin:0;color:#A39584"><a style="color:#8a7d6b" href="/2027-ddi/">2027년 띠별 운세</a> · <a style="color:#8a7d6b" href="/ilju/">60일주 성격</a> · <a style="color:#8a7d6b" href="/gunghap/">띠 궁합</a> · <a style="color:#8a7d6b" href="/sinsal/">신살 풀이</a></p>
 </div></div>
 
 <script type="module">
@@ -1972,7 +1980,8 @@ async function inkCardBlob(d) {
   const W = 1080, H = 1350;
   const c = document.createElement('canvas'); c.width = W; c.height = H; const x = c.getContext('2d');
   const svg = inkScene({ stem: d.stem, pct: d.pct, seed: d.seed });
-  await new Promise((res) => { const im = new Image(); im.onload = () => { x.drawImage(im, 0, 0, W, H); res(); }; im.onerror = () => { x.fillStyle = '#F2EADB'; x.fillRect(0, 0, W, H); res(); };
+  await new Promise((res, rej) => { const im = new Image(); const t = setTimeout(() => rej(new Error('ink timeout')), 8000);
+    im.onload = () => { clearTimeout(t); try { x.drawImage(im, 0, 0, W, H); res(); } catch (e) { rej(e); } }; im.onerror = () => { clearTimeout(t); rej(new Error('ink image')); };
     im.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg); });
   try { await Promise.all([document.fonts.load('900 64px "Noto Serif KR"'), document.fonts.load('600 30px "Noto Serif KR"')]); } catch (e) {}
   const serif = (w, px) => `${w} ${px}px "Noto Serif KR","Nanum Myeongjo",serif`;
@@ -1986,7 +1995,7 @@ async function inkCardBlob(d) {
   // 일주 도장
   x.fillStyle = '#B5382A'; const sx = W - 70 - 104, sy = H - 300; x.beginPath(); x.roundRect ? x.roundRect(sx, sy, 104, 150, 8) : x.rect(sx, sy, 104, 150); x.fill();
   x.fillStyle = '#FBF6EC'; x.font = serif(900, 52); x.textAlign = 'center'; x.fillText(d.ilju[0], sx + 52, sy + 66); x.fillText(d.ilju[1], sx + 52, sy + 128); x.textAlign = 'left';
-  const blob = await new Promise(res => c.toBlob(res, 'image/png'));
+  const blob = await new Promise((res, rej) => { try { c.toBlob(b => b ? res(b) : rej(new Error('ink blob')), 'image/png'); } catch (e) { rej(e); } });
   _inkBlobCache.set(key, blob);
   return blob;
 }
@@ -2001,11 +2010,20 @@ async function shareInkCard(d) {
 function InkCard({ p, r, compact }) {
   const d = React.useMemo(() => inkCardData(p, r), [p.name, p.year, p.month, p.day, p.hour]);
   const [url, setUrl] = React.useState(null);
-  React.useEffect(() => { let dead = false, u = null; inkCardBlob(d).then(b => { if (dead || !b) return; u = URL.createObjectURL(b); setUrl(u); }).catch(() => {}); return () => { dead = true; if (u) URL.revokeObjectURL(u); }; }, [d.seed, d.stem]);
+  const [inline, setInline] = React.useState(false);   // 이미지 만들기에 실패하는 브라우저(일부 사파리 등)에서는 그림을 화면에 직접 그림
+  React.useEffect(() => { let dead = false, u = null; inkCardBlob(d).then(b => { if (dead || !b) return; u = URL.createObjectURL(b); setUrl(u); }).catch(e => { console.warn('수묵화 이미지 실패 → 화면에 직접 그림:', e); if (!dead) setInline(true); }); return () => { dead = true; if (u) URL.revokeObjectURL(u); }; }, [d.seed, d.stem]);
+  const svgHtml = React.useMemo(() => inline ? inkScene({ stem: d.stem, pct: d.pct, seed: d.seed }).replace('width="1080" height="1350"', 'width="100%" height="100%" preserveAspectRatio="xMidYMid slice"') : '', [inline, d.seed]);
   return _h('div', { style:{maxWidth: compact ? '300px' : '380px', margin:'0 auto 14px'} },
     _h('div', { style:{position:'relative',width:'100%',aspectRatio:'1080 / 1350',borderRadius:'10px',overflow:'hidden',background:'#F2EADB',boxShadow:'0 8px 28px rgba(0,0,0,0.28)'} },
       url ? _h('img', { src:url, alt:`${d.name}님의 사주로 그린 수묵화`, style:{width:'100%',height:'100%',display:'block'} })
-          : _h('div', { style:{position:'absolute',inset:0,display:'flex',alignItems:'center',justifyContent:'center',color:'#A39584',fontSize:'13px'} }, '먹을 갈고 있어요…')),
+      : inline ? _h(React.Fragment, null,
+          _h('div', { style:{position:'absolute',inset:0}, dangerouslySetInnerHTML:{ __html: svgHtml } }),
+          _h('div', { style:{position:'absolute',left:'6.5%',right:'6.5%',bottom:'4.5%',fontFamily:'"Noto Serif KR",serif',color:'#231F1C'} },
+            _h('div', { style:{fontSize:'clamp(10px,2.8vw,13px)',color:'#6B6056',fontWeight:600} }, `${d.name}님의 수묵화`),
+            _h('div', { style:{fontSize:'clamp(16px,5.4vw,24px)',fontWeight:900,margin:'2px 0',paddingRight:'14%',wordBreak:'keep-all'} }, `${d.img} 같은 사람`),
+            _h('div', { style:{fontSize:'clamp(9px,2.3vw,11px)',color:'#6B6056'} }, d.elLine)),
+          _h('div', { style:{position:'absolute',right:'6.5%',bottom:'10%',width:'9.6%',padding:'1.2% 0',background:'#B5382A',color:'#FBF6EC',fontFamily:'"Noto Serif KR",serif',fontWeight:900,fontSize:'clamp(12px,4vw,20px)',textAlign:'center',lineHeight:1.15,borderRadius:'4px'} }, d.ilju[0], _h('br'), d.ilju[1]))
+      : _h('div', { style:{position:'absolute',inset:0,display:'flex',alignItems:'center',justifyContent:'center',color:'#A39584',fontSize:'13px'} }, '먹을 갈고 있어요…')),
     _h('div', { style:{display:'flex',gap:'8px',marginTop:'10px'} },
       _h('button', { onClick:()=>{ track('ink_share'); shareInkCard(d); }, style:{flex:1,padding:'12px',borderRadius:'12px',border:'none',cursor:'pointer',fontWeight:800,fontSize:'14px',background:'#F2EADB',color:'#231F1C'} }, '🖌️ 저장·공유하기')),
     _h('p', { style:{color:'rgba(255,255,255,0.4)',fontSize:'11px',textAlign:'center',margin:'8px 0 0',lineHeight:1.6,wordBreak:'keep-all'} }, '그림의 주인공은 나를 뜻하는 글자(일간), 산·물·나무·해·바위의 비중은 내 사주의 다섯 기운 비율이에요. 같은 사주면 언제 봐도 같은 그림이 나와요.'));
