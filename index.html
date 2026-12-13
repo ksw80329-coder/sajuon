@@ -1810,24 +1810,49 @@ const b64uDec = (str) => { try { const s = atob(String(str).replace(/-/g,'+').re
 const siteBase = () => (location.hostname.endsWith('sajuon.kr') ? 'https://sajuon.kr' : location.origin + location.pathname.replace(/[^/]*$/, ''));
 // 받은 사람이 보는 결과 페이지 주소 (결과 글만 담김 — 생년월일은 담지 않음)
 const sharedUrl = (o) => { const clip = (t, n) => String(t || '').slice(0, n);
-  const pl = { k: o.k || 'saju', t: clip(o.t, 60), s: clip(o.s, 80), l: (o.l || []).slice(0, 5).map(x => clip(x, 120)), c: (o.c || []).slice(0, 4).map(x => clip(x, 16)), n: clip(o.n, 12), ink: o.ink || undefined, sc: o.sc };
+  const pl = { k: o.k || 'saju', t: clip(o.t, 60), s: clip(o.s, 80), l: (o.l || []).filter(Boolean).slice(0, 3).map(x => clip(x, 180)), c: (o.c || []).filter(Boolean).slice(0, 5).map(x => clip(x, 16)), h: (o.h || []).filter(x => x && (x.t || x.d)).slice(0, 4).map(x => ({ t: clip(x.t, 30), d: clip(x.d, 120) })), n: clip(o.n, 12), ink: o.ink || undefined, sc: o.sc };
   return siteBase() + '?sr=' + b64uEnc(pl) + '#shared'; };
+const firstSent = (t, n = 110) => { const x = String(t || '').replace(/\s+/g, ' ').trim(); const m = x.match(/^.+?[.!?。](?=\s|$)/); return (m ? m[0] : x).slice(0, n); };
+const inkPayload = (p, r) => { try { const d = inkCardData(p, r); return { st: d.stem, p: d.pct, sd: d.seed, i: d.ilju }; } catch (e) { return undefined; } };
+// 전문 공유: 결과 전체를 shares/{무작위 id}에 저장하고 짧은 링크(?s=id)를 보냄. 실패하면 요약 링크로 대신 보냄
+const SHARE_COL = 'shares';
+const _shareIdCache = new Map();
+const _rid = (n = 12) => { const a = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789'; const r = crypto.getRandomValues(new Uint8Array(n)); return Array.from(r, x => a[x % a.length]).join(''); };
+async function saveFullShare(full) {
+  const v = JSON.stringify(full); if (v.length > 180000) throw new Error('너무 긴 결과');
+  let hh = 2166136261; for (let i = 0; i < v.length; i++) { hh ^= v.charCodeAt(i); hh = Math.imul(hh, 16777619); }
+  const ck = 'sajuon::sh::' + (hh >>> 0).toString(36) + '_' + v.length;
+  const hit = _shareIdCache.get(ck) || (() => { try { return localStorage.getItem(ck); } catch (e) { return null; } })();
+  if (hit) return hit;
+  const db = await _waitFirestore(8000); if (!db) throw new Error('저장소 연결 안 됨');
+  const id = _rid();
+  await db.collection(SHARE_COL).doc(id).set({ k: String(full.k || 'saju').slice(0, 20), v, at: window.firebase.firestore.FieldValue.serverTimestamp() });
+  _shareIdCache.set(ck, id); try { localStorage.setItem(ck, id); } catch (e) {}
+  return id;
+}
+async function loadFullShare(id) {
+  if (!/^[A-Za-z0-9]{8,20}$/.test(String(id || ''))) return null;
+  const db = await _waitFirestore(12000); if (!db) return null;
+  const snap = await db.collection(SHARE_COL).doc(id).get();
+  if (!snap.exists) return null;
+  try { return JSON.parse(snap.data().v); } catch (e) { return null; }
+}
 // 화면 어디서든 결과 보내기 창 열기
 const openShare = (req) => { try { window.dispatchEvent(new CustomEvent('sajuon-share', { detail: req })); } catch (e) {} };
-async function kakaoSendResult({ title, desc, url, blob, button }) {
-  const K = window.Kakao;
-  if (!K) throw new Error('카카오 SDK가 아직 안 불러와졌어요');
-  if (!K.isInitialized()) K.init(window.KAKAO_APP_KEY || 'f68dda02192f5417b547eb2db8368d3d');
-  let imageUrl = 'https://sajuon.kr/og-image.png', imageWidth, imageHeight;
-  if (blob) {
-    try {
-      const up = await K.Share.uploadImage({ file: [new File([blob], 'sajuon-result.png', { type: 'image/png' })] });
-      const o = up && up.infos && up.infos.original; if (o && o.url) { imageUrl = o.url; imageWidth = o.width; imageHeight = o.height; }
-    } catch (e) { console.warn('카카오 이미지 업로드 실패 → 기본 이미지로', e); }
-  }
+const kakaoReady = () => { const K = window.Kakao; if (!K) return null; try { if (!K.isInitialized()) K.init(window.KAKAO_APP_KEY || 'f68dda02192f5417b547eb2db8368d3d'); } catch (e) { return null; } return K.Share ? K : null; };
+// 이미지는 창이 열릴 때 미리 올려둠 (카톡 열기는 버튼을 누른 그 순간에 바로 해야 휴대폰이 막지 않음)
+async function kakaoPrepareImage(blob) {
+  const K = kakaoReady(); if (!K || !blob) return null;
+  try { const up = await K.Share.uploadImage({ file: [new File([blob], 'sajuon-result.png', { type: 'image/png' })] });
+    const o = up && up.infos && up.infos.original; return o && o.url ? { url: o.url, w: o.width, h: o.height } : null; }
+  catch (e) { console.warn('카카오 이미지 업로드 실패 → 기본 이미지로', e); return null; }
+}
+function kakaoSendNow({ title, desc, url, img, button }) {
+  const K = kakaoReady(); if (!K) throw new Error('카카오 SDK 없음');
   const home = siteBase() + '/';
-  K.Share.sendDefault({ objectType: 'feed',
-    content: { title: String(title || '사주온').slice(0, 200), description: String(desc || '').slice(0, 200), imageUrl, imageWidth, imageHeight, link: { mobileWebUrl: url, webUrl: url } },
+  const content = { title: String(title || '사주온').slice(0, 200), description: String(desc || '').slice(0, 200), imageUrl: (img && img.url) || 'https://sajuon.kr/og-image.png', link: { mobileWebUrl: url, webUrl: url } };
+  if (img && img.w && img.h) { content.imageWidth = img.w; content.imageHeight = img.h; }
+  K.Share.sendDefault({ objectType: 'feed', content,
     buttons: [{ title: button || '결과 보기', link: { mobileWebUrl: url, webUrl: url } }, { title: '나도 해보기', link: { mobileWebUrl: home, webUrl: home } }] });
 }
 
@@ -4797,12 +4822,14 @@ ${dayEl === '금' || dayEl === '수' ? '따뜻한 성질의 음식: 생강차, �
   };
 
   // ===== 공유 기능 =====
-  const shareResult = async ({ title, desc, tag, lines, score }) => {
-    if (window.Kakao) { setShareReq({ title, desc, button: '결과 보기', url: sharedUrl({ k: tag, t: title, l: lines || [desc], sc: score }) }); return; }
+  const shareResult = async ({ title, desc, tag, lines, score, sub, chips, highlights, ink, name, blocks }) => {
+    const pageUrl = sharedUrl({ k: tag, t: String(title || '').replace(/\s*—\s*사주ON\s*$/, ''), s: sub, l: (lines && lines.length) ? lines : [desc], c: chips, h: highlights, sc: score, n: name, ink });
+    const full = (blocks && blocks.length) ? { k: tag, t: String(title || '').replace(/\s*—\s*사주ON\s*$/, ''), s: sub || '', n: name || '', sc: score, c: chips || [], l: (lines || []).filter(Boolean), ink, b: blocks.filter(x => x && (x.t || x.b)) } : null;
+    if (window.Kakao || full) { setShareReq({ title, desc, button: '결과 보기', url: pageUrl, full }); return; }
     const baseUrl = window.location.href.split('#')[0].split('?')[0];
     const tagMsg = tag==='saju'?'\n\n📜 나도 사주ON에서 무료 사주 받기':tag==='yearly'?'\n\n🌟 나도 사주ON에서 신년운세 확인하기':tag==='compat'?'\n\n💕 나도 사주ON에서 궁합 확인하기':tag==='roadmap'?'\n\n🗺️ 나도 사주ON에서 대운 인생지도 보기':'';
     const shareText = desc + tagMsg;
-    const url = baseUrl;
+    const url = pageUrl;
 
     // 1순위: Web Share API (모바일 네이티브 공유)
     if (navigator.share) {
@@ -4846,8 +4873,8 @@ ${dayEl === '금' || dayEl === '수' ? '따뜻한 성질의 음식: 생강차, �
   };
 
   // 공유 버튼 컴포넌트
-  const ShareButton = ({ title, desc, tag, small }) => _h('button', {
-    onClick: () => shareResult({ title, desc, tag }),
+  const ShareButton = ({ title, desc, tag, small, size, ...more }) => _h('button', {
+    onClick: () => shareResult({ title, desc, tag, ...more }),
     style: {
       display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px',
       padding: small ? '8px 16px' : '16px 24px',
@@ -5624,7 +5651,7 @@ ${dayEl === '금' || dayEl === '수' ? '따뜻한 성질의 음식: 생강차, �
           _h(S('ShareButton', ShareButton), {
             title: person.name+'님의 오늘의 운세 — 사주ON',
             desc: today.toLocaleDateString('ko-KR',{month:'long',day:'numeric'})+'의 운세 '+f.score+'점 | 나의 운세도 확인해보세요!',
-            tag: 'daily'
+            tag: 'daily', score: f.score, name: person.name
           })
         ),
 
@@ -6100,14 +6127,28 @@ ${dayEl === '금' || dayEl === '수' ? '따뜻한 성질의 음식: 생강차, �
   React.useEffect(() => { const f = (e) => setShareReq(e.detail || null); window.addEventListener('sajuon-share', f); return () => window.removeEventListener('sajuon-share', f); }, []);
   const ShareSheet = () => {
     const q = shareReq; const [busy, setBusy] = React.useState('');
+    const [kimg, setKimg] = React.useState(undefined);   // undefined: 준비 중, null: 기본 이미지, {url..}: 결과 이미지
+    const [surl, setSurl] = React.useState(undefined);   // 전문 링크 (준비 중이면 undefined)
+    React.useEffect(() => { let dead = false;
+      if (!q) return; if (!q.full) { setSurl(q.url); return; }
+      setSurl(undefined);
+      saveFullShare(q.full).then(id => { if (!dead) setSurl(siteBase().replace(/\/$/, '') + '/?s=' + id + '#shared'); })
+        .catch(e => { console.warn('전문 공유 저장 실패 → 요약 링크로', e); track('share_full_fail'); if (!dead) setSurl(q.url); });
+      const t = setTimeout(() => { if (!dead) setSurl(v => v === undefined ? q.url : v); }, 10000);
+      return () => { dead = true; clearTimeout(t); }; }, [q]);
+    React.useEffect(() => { let dead = false;
+      if (!q || !q.makeBlob || !kakaoReady()) { setKimg(null); return; }
+      setKimg(undefined);
+      q.makeBlob().then(b => kakaoPrepareImage(b)).then(r => { if (!dead) setKimg(r || null); }).catch(() => { if (!dead) setKimg(null); });
+      const t = setTimeout(() => { if (!dead) setKimg(v => v === undefined ? null : v); }, 9000);
+      return () => { dead = true; clearTimeout(t); }; }, [q]);
     if (!q) return null;
     const close = () => setShareReq(null);
     const text = `${q.title || ''}${q.desc ? '\n' + q.desc : ''}`;
-    const viaKakao = async () => {
-      setBusy('kakao'); track('share_kakao');
-      try { const blob = q.makeBlob ? await q.makeBlob().catch(() => null) : null; await kakaoSendResult({ title: q.title, desc: q.desc, url: q.url, blob, button: q.button }); close(); }
-      catch (e) { console.warn('카카오 공유 실패', e); alert('카카오톡을 열지 못했어요. 아래 "링크 복사"로 보내주세요.'); }
-      finally { setBusy(''); }
+    const viaKakao = () => {   // 비동기 없이 바로 실행 (휴대폰이 '사용자가 누른 동작'으로 인정해야 카톡이 열림)
+      track('share_kakao');
+      try { kakaoSendNow({ title: q.title, desc: q.desc, url: surl || q.url, img: kimg, button: q.button }); }
+      catch (e) { console.warn('카카오 공유 실패', e); track('share_kakao_fail'); alert('카카오톡을 열지 못했어요. 아래 "링크 복사"로 보내주세요.\n\n(오류: ' + String((e && (e.message || e.code)) || e).slice(0, 120) + ')'); }
     };
     const viaImage = async () => {
       setBusy('image'); track('share_image');
@@ -6119,9 +6160,10 @@ ${dayEl === '금' || dayEl === '수' ? '따뜻한 성질의 음식: 생강차, �
     };
     const viaLink = async () => {
       track('share_link');
-      if (navigator.share) { try { await navigator.share({ title: q.title, text, url: q.url }); close(); return; } catch (e) { if (e.name === 'AbortError') return; } }
-      try { await navigator.clipboard.writeText(`${text}\n${q.url}`); alert('결과 링크를 복사했어요. 카톡이나 메시지에 붙여넣어 보내세요.'); close(); }
-      catch (e) { prompt('아래 링크를 복사해 보내세요', q.url); }
+      const u = surl || q.url;
+      if (navigator.share) { try { await navigator.share({ title: q.title, text, url: u }); close(); return; } catch (e) { if (e.name === 'AbortError') return; } }
+      try { await navigator.clipboard.writeText(`${text}\n${u}`); alert('결과 링크를 복사했어요. 카톡이나 메시지에 붙여넣어 보내세요.'); close(); }
+      catch (e) { prompt('아래 링크를 복사해 보내세요', u); }
     };
     const btn = (k, label, sub, onClick, style) => _h('button', { key:k, onClick, disabled: !!busy, style:{width:'100%',display:'flex',alignItems:'center',gap:'12px',padding:'14px 16px',borderRadius:'14px',cursor:'pointer',marginBottom:'8px',textAlign:'left',border:'1px solid rgba(35,31,28,0.12)',background:'#FFFFFF',color:'#231F1C',opacity: busy && busy !== k ? 0.5 : 1, ...(style||{})} },
       _h('div', { style:{flex:1} }, _h('p', { style:{margin:0,fontWeight:800,fontSize:'15px'} }, busy === k ? '준비 중…' : label), sub && _h('p', { style:{margin:'2px 0 0',fontSize:'12px',opacity:0.65} }, sub)));
@@ -6130,33 +6172,60 @@ ${dayEl === '금' || dayEl === '수' ? '따뜻한 성질의 음식: 생강차, �
         _h('div', { style:{width:'40px',height:'4px',borderRadius:'2px',background:'rgba(35,31,28,0.2)',margin:'0 auto 14px'} }),
         _h('p', { style:{fontFamily:'"Noto Serif KR",serif',fontWeight:900,fontSize:'17px',margin:'0 0 4px',color:'#231F1C'} }, '결과 보내기'),
         _h('p', { style:{fontSize:'12px',color:'#6B6056',margin:'0 0 14px'} }, '받은 사람은 링크를 누르면 이 결과를 바로 볼 수 있어요'),
-        btn('kakao', '💬 카카오톡으로 보내기', q.makeBlob ? '결과 이미지와 링크가 함께 가요' : '결과 링크가 카드로 가요', viaKakao, { background:'#FEE500', border:'none' }),
+        btn('kakao', (kimg === undefined || surl === undefined) ? '💬 카카오톡 준비 중…' : '💬 카카오톡으로 보내기', q.makeBlob ? '결과 이미지와 링크가 함께 가요' : '결과 링크가 카드로 가요', (kimg === undefined || surl === undefined) ? (() => {}) : viaKakao, { background:'#FEE500', border:'none', opacity: kimg === undefined ? 0.6 : 1 }),
         q.makeBlob && btn('image', '🖼️ 이미지로 저장 · 인스타 등', '이미지를 저장하거나 다른 앱으로 보내요', viaImage),
-        btn('link', '🔗 링크 복사하기', null, viaLink),
+        btn('link', surl === undefined ? '🔗 링크 준비 중…' : '🔗 링크 복사하기', null, surl === undefined ? (() => {}) : viaLink),
+        q.full && _h('p', { style:{fontSize:'11.5px',color:'#8A7D70',lineHeight:1.6,margin:'2px 4px 6px',wordBreak:'keep-all'} }, '받은 사람은 이 결과의 전체 풀이를 볼 수 있어요. 링크를 가진 사람은 누구나 열 수 있으니 믿는 사람에게만 보내 주세요. (생년월일은 담기지 않아요)'),
         _h('button', { onClick:close, style:{width:'100%',padding:'12px',border:'none',background:'transparent',color:'#6B6056',fontSize:'14px',cursor:'pointer'} }, '닫기')));
   };
 
   // ===== 받은 결과 보기 (#shared) =====
   const SharedResultScreen = () => {
-    const [d] = React.useState(() => { const fromUrl = b64uDec(new URLSearchParams(location.search).get('sr') || ''); if (fromUrl) { try { sessionStorage.setItem('sajuon::shared', JSON.stringify(fromUrl)); } catch (e) {} return fromUrl; }
+    const [sid] = React.useState(() => { const v = new URLSearchParams(location.search).get('s'); if (v) { try { sessionStorage.setItem('sajuon::shared_id', v); sessionStorage.removeItem('sajuon::shared'); } catch (e) {} return v; }
+      if (new URLSearchParams(location.search).get('sr')) return null;
+      try { return sessionStorage.getItem('sajuon::shared_id'); } catch (e) { return null; } });
+    const [d, setD] = React.useState(() => { if (sid) return null; const fromUrl = b64uDec(new URLSearchParams(location.search).get('sr') || ''); if (fromUrl) { try { sessionStorage.setItem('sajuon::shared', JSON.stringify(fromUrl)); sessionStorage.removeItem('sajuon::shared_id'); } catch (e) {} return fromUrl; }
       try { return JSON.parse(sessionStorage.getItem('sajuon::shared') || 'null'); } catch (e) { return null; } });
-    React.useEffect(() => { track('shared_open_' + (d?.k || 'bad')); }, []);
-    const inkUrl = React.useMemo(() => d && d.ink && d.ink.st ? 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(inkScene({ stem: d.ink.st, pct: d.ink.p || {}, seed: d.ink.sd || 1 })) : null, []);
+    const [loading, setLoading] = React.useState(!!sid);
+    React.useEffect(() => { if (!sid) { track('shared_open_' + (d?.k || 'bad')); return; } let dead = false;
+      loadFullShare(sid).then(x => { if (dead) return; setD(x); track('shared_open_full_' + (x?.k || 'bad')); }).catch(e => console.warn('공유 결과 불러오기 실패', e)).finally(() => { if (!dead) setLoading(false); });
+      return () => { dead = true; }; }, []);
+    const inkUrl = React.useMemo(() => d && d.ink && d.ink.st ? 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(inkScene({ stem: d.ink.st, pct: d.ink.p || {}, seed: d.ink.sd || 1 })) : null, [d]);
     const ctaMap = { ink:['🖌️ 내 사주로 그린 수묵화 받기 (무료)', 'home'], compat:['💕 나도 궁합 보기', 'invite-make'], yearly:['🌟 내 2027년 운세 보기', 'yearly'], keycard:['🔖 내 2027 키워드 보기', 'keycard'], mini:['📅 나도 한 가지 풀이 보기', 'mini'], rank:['🏆 내 2027 운 순위 보기', 'rank'], sinsal:['✨ 내 신살 무료로 보기', 'sinsal'] };
     const [ctaText, ctaGo] = ctaMap[d?.k] || ['📜 나도 무료로 사주 보기', 'home'];
     const go = (sc) => { setScreen(sc); window.scrollTo(0,0); };
+    if (loading) return lightPage(_h(LightHeader, { label:'SHARED', title:'받은 결과' }), _h('div', { style:hjCard({textAlign:'center',padding:'40px 20px'}) }, _h('p', { style:{color:HJ.sub,margin:0} }, '결과를 펼치는 중...')));
     if (!d) return lightPage(_h(LightHeader, { label:'SHARED', title:'받은 결과' }), _h('div', { style:hjCard({textAlign:'center'}) }, _h('p', { style:{color:HJ.sub} }, '링크가 잘렸거나 오래됐어요.'), _h('button', { onClick:()=>go('home'), style:{padding:'12px 20px',borderRadius:'12px',border:'none',background:HJ.ink,color:'#FBF6EC',fontWeight:800,cursor:'pointer'} }, '사주온 둘러보기')));
+    const title = String(d.t || '').replace(/\s*—\s*사주ON\s*$/, '');
+    const lines = (d.l || []).filter(x => x && x !== d.s && x !== title);
+    const blocks = (d.b || []).filter(x => x && (x.t || x.b));
+    const hs = blocks.length ? [] : (d.h || []).filter(x => x && (x.t || x.d));
+    const painting = inkUrl && _h('div', { key:'ink', style:{margin:'0 auto 14px',maxWidth:'340px'} },
+      d.k !== 'ink' && _h('p', { style:{fontFamily:SERIF,color:HJ.sub,fontSize:'13px',fontWeight:700,textAlign:'center',margin:'0 0 8px'} }, `🖌️ ${d.n ? d.n + '님의' : '이'} 사주로 그린 수묵화`),
+      _h('div', { style:{position:'relative',aspectRatio:'1080 / 1350',borderRadius:'10px',overflow:'hidden',boxShadow:'0 8px 24px rgba(0,0,0,0.15)'} },
+        _h('img', { src:inkUrl, alt:title, style:{width:'100%',height:'100%',display:'block'} }),
+        d.ink?.i && _h('div', { style:{position:'absolute',right:'6%',bottom:'6%',width:'11%',padding:'1.5% 0',background:'#B5382A',color:'#FBF6EC',fontFamily:SERIF,fontWeight:900,fontSize:'clamp(12px,4vw,20px)',textAlign:'center',lineHeight:1.15,borderRadius:'4px'} }, d.ink.i[0], _h('br'), d.ink.i[1])));
     return lightPage(
       _h(LightHeader, { label:'SHARED', title: d.n ? `${d.n}님이 보낸 결과` : '친구가 보낸 결과' }),
-      inkUrl && _h('div', { style:{position:'relative',maxWidth:'340px',margin:'0 auto 14px',aspectRatio:'1080 / 1350',borderRadius:'10px',overflow:'hidden',boxShadow:'0 8px 24px rgba(0,0,0,0.15)'} },
-        _h('img', { src:inkUrl, alt:d.t, style:{width:'100%',height:'100%',display:'block'} }),
-        d.ink?.i && _h('div', { style:{position:'absolute',right:'6%',bottom:'6%',width:'11%',padding:'1.5% 0',background:'#B5382A',color:'#FBF6EC',fontFamily:SERIF,fontWeight:900,fontSize:'clamp(12px,4vw,20px)',textAlign:'center',lineHeight:1.15,borderRadius:'4px'} }, d.ink.i[0], _h('br'), d.ink.i[1])),
+      d.k === 'ink' && painting,
       _h('div', { className:'hj-rise', style:hjCard({}) },
-        d.s && _h('p', { style:{color:HJ.sub,fontSize:'13px',margin:'0 0 4px'} }, d.s),
-        _h('p', { style:{fontFamily:SERIF,fontWeight:900,fontSize:'21px',lineHeight:1.45,margin:'0 0 10px',color:HJ.ink,wordBreak:'keep-all'} }, d.t),
+        d.s && _h('p', { style:{color:HJ.sub,fontSize:'13px',margin:'0 0 4px',wordBreak:'keep-all'} }, d.s),
+        _h('p', { style:{fontFamily:SERIF,fontWeight:900,fontSize:'21px',lineHeight:1.45,margin:'0 0 10px',color:HJ.ink,wordBreak:'keep-all'} }, title),
         typeof d.sc === 'number' && _h('p', { style:{fontFamily:SERIF,fontSize:'44px',fontWeight:900,margin:'0 0 8px',color:HJ.red} }, d.sc, _h('span', { style:{fontSize:'16px',color:HJ.faint} }, '점')),
         (d.c || []).length > 0 && _h('div', { style:{marginBottom:'8px'} }, d.c.map((c,i) => hjChip('# ' + c, '', i))),
-        (d.l || []).map((x,i) => _h('p', { key:i, style:{color:HJ.ink,fontSize:'15px',lineHeight:1.75,margin:'0 0 6px',wordBreak:'keep-all'} }, x))),
+        lines.map((x,i) => _h('p', { key:i, style:{color:HJ.ink,fontSize:'15px',lineHeight:1.8,margin:'0 0 6px',wordBreak:'keep-all'} }, x))),
+      hs.length > 0 && _h('div', { style:hjCard({}) },
+        hjLabel('이런 내용이 나왔어요'),
+        hs.map((x,i) => _h('div', { key:i, style:{padding:'12px 0',borderTop: i ? `1px solid ${HJ.line}` : 'none'} },
+          x.t && _h('p', { style:{fontFamily:SERIF,fontWeight:800,fontSize:'15.5px',color:HJ.ink,margin:'0 0 4px',lineHeight:1.45,wordBreak:'keep-all'} }, x.t),
+          x.d && _h('p', { style:{color:HJ.sub,fontSize:'14px',lineHeight:1.7,margin:0,wordBreak:'keep-all'} }, x.d)))),
+      blocks.map((x,i) => _h('div', { key:'b'+i, style:hjCard({}) },
+        x.t && _h('p', { style:{fontFamily:SERIF,fontWeight:900,fontSize:'17px',color:HJ.ink,margin:'0 0 4px',lineHeight:1.45,wordBreak:'keep-all'} }, x.t),
+        x.s && _h('p', { style:{color:HJ.faint,fontSize:'12px',margin:'0 0 6px'} }, x.s),
+        x.v && _h('p', { style:{color:'#8E2F23',fontWeight:700,fontSize:'14px',lineHeight:1.6,margin:'0 0 8px',wordBreak:'keep-all'} }, '→ ' + x.v),
+        String(x.b || '').split(/\n{2,}/).filter(t => t.trim()).map((t,j) => _h('p', { key:j, style:{color:HJ.ink,fontSize:'15px',lineHeight:1.85,margin:'0 0 10px',whiteSpace:'pre-wrap',wordBreak:'keep-all'} }, t.trim())),
+        Array.isArray(x.g) && x.g.length > 0 && _h(BasisFold, { items: x.g, tone:'light' }))),
+      d.k !== 'ink' && painting,
       _h('div', { style:hjCard({background:'#231F1C',border:'none',textAlign:'center'}) },
         _h('p', { style:{fontFamily:SERIF,color:'#FBF6EC',fontSize:'17px',fontWeight:800,margin:'0 0 4px'} }, '내 사주는 어떨까?'),
         _h('p', { style:{color:'rgba(251,246,236,0.7)',fontSize:'13px',margin:'0 0 12px'} }, '생년월일만 넣으면 30초면 무료로 나와요'),
@@ -7814,6 +7883,10 @@ timing은 2~3개, do·dont는 각각 2~3개, basis는 3~5개.`;
     const FE_GLOW = { 목:'rgba(74,222,128,0.4)', 화:'rgba(248,113,113,0.4)', 토:'rgba(251,191,36,0.4)', 금:'rgba(226,232,240,0.4)', 수:'rgba(96,165,250,0.4)' };
 
     const displaySections = Array.isArray(aiSections) ? aiSections : null;
+    const sajuShareExtra = { name: inp.name, sub: `${inp.name}님은 ${STEM_IMG[dayGanKr] || dayEl} 같은 사람`, ink: inkPayload(inp, r),
+      lines: [(()=>{ try { return r.fe ? feSummary(inp.name, r.fe) : ''; } catch (e) { return ''; } })()].filter(Boolean),
+      highlights: (displaySections || []).slice(0, 4).map(sec => ({ t: sec.title, d: sec.verdict || firstSent(sec.content) })),
+      blocks: (displaySections || []).map(sec => ({ t: sec.title, v: sec.verdict || '', b: sec.content || '', g: Array.isArray(sec.basis) ? sec.basis : [] })) };
 
     // ── 신살 주별 rows (render용) ──
     const _sinsalMeta = [
@@ -7864,7 +7937,7 @@ timing은 2~3개, do·dont는 각각 2~3개, basis는 3~5개.`;
             _h('p', { style:{color:'rgba(255,255,255,0.3)',fontSize:'10px',letterSpacing:'2px',textTransform:'uppercase',marginBottom:'2px'} }, '사주 심층 분석 · ✦ PREMIUM'),
             _h('h1', { style:{color:'white',fontWeight:'900',fontSize:'18px',letterSpacing:'-0.5px',whiteSpace:'nowrap',overflow:'hidden',textOverflow:'ellipsis'} }, inp.name+'님의 사주')
           ),
-          _h(S('ShareButton', ShareButton), { small:true, title:inp.name+'님의 사주 분석 결과 — 사주ON', desc:(STEM_IMG[dayGanKr]||dayEl)+' 같은 사람 | 나의 사주도 확인해보세요!', tag:'saju' })
+          _h(S('ShareButton', ShareButton), { small:true, title:inp.name+'님의 사주 분석 결과 — 사주ON', desc:(STEM_IMG[dayGanKr]||dayEl)+' 같은 사람 | 나의 사주도 확인해보세요!', tag:'saju', ...sajuShareExtra })
         )
       ),
 
@@ -8057,7 +8130,7 @@ timing은 2~3개, do·dont는 각각 2~3개, basis는 3~5개.`;
         /* ── 공유 배너 ── */
         _h('div', { style:{background:'linear-gradient(135deg,rgba(124,58,237,0.1),rgba(168,85,247,0.1))',border:'1px solid rgba(168,85,247,0.2)',borderRadius:'20px',padding:'20px',textAlign:'center',marginBottom:'12px'} },
           _h('p', { style:{color:'rgba(255,255,255,0.4)',fontSize:'12px',marginBottom:'12px'} }, '✨ 결과가 마음에 드셨나요? 친구에게도 알려주세요'),
-          _h(S('ShareButton', ShareButton), { title:inp.name+'님의 사주 분석 결과 — 사주ON', desc:(STEM_IMG[dayGanKr]||dayEl)+' 같은 사람 | 나의 사주도 확인해보세요!', tag:'saju' })
+          _h(S('ShareButton', ShareButton), { title:inp.name+'님의 사주 분석 결과 — 사주ON', desc:(STEM_IMG[dayGanKr]||dayEl)+' 같은 사람 | 나의 사주도 확인해보세요!', tag:'saju', ...sajuShareExtra })
         ),
 
         /* ── 리뷰 CTA ── */
@@ -10602,7 +10675,11 @@ ${isSangsaeng
         _h(S('ShareButton', ShareButton), {
           title: person1.name+'♥'+person2.name+' 궁합 결과 — 사주ON',
           desc: '궁합 점수: '+totalScore+'점 | 우리 궁합도 확인해보세요!',
-          tag: 'compat'
+          tag: 'compat', score: totalScore, sub: `${person1.name} ♥ ${person2.name}의 궁합`,
+          highlights: (aiCompatSections || []).slice(0, 4).map(sec => ({ t: sec.title, d: sec.verdict || firstSent(sec.content) })),
+          blocks: [ ...(aiCompatSections || []).map(sec => ({ t: sec.title, v: sec.verdict || '', b: sec.content || '', g: Array.isArray(sec.basis) ? sec.basis : [] })),
+            (aiCompatAdvice || []).length > 0 && { t: '이 궁합에 맞는 조언', b: aiCompatAdvice.map(x => '· ' + (typeof x === 'string' ? x : (x && (x.text || x.title)) || '')).join('\n') },
+            (aiCompatWarnings || []).length > 0 && { t: '이 두 사람이 주의할 것들', b: aiCompatWarnings.map(x => '· ' + (typeof x === 'string' ? x : (x && (x.text || x.title)) || '')).join('\n') } ].filter(Boolean)
         })
       ),
       _h(S('ShareToast', ShareToast))
@@ -11006,7 +11083,10 @@ ${dwBlocks}
 
     // 대운 타임라인 렌더
     const elColor = {목:'#4ade80',화:'#f87171',토:'#fbbf24',금:'#e2e8f0',수:'#60a5fa'};
-    const shareData = { title:`${inp.name}님의 대운 인생 지도 — 사주ON`, desc:'10년 단위로 보는 나의 인생 전체 지도', tag:'roadmap' };
+    const shareData = { title:`${inp.name}님의 대운 인생 지도 — 사주ON`, desc:'10년 단위로 보는 나의 인생 전체 지도', tag:'roadmap', name: inp.name, sub:'10년 단위로 보는 인생 전체 지도', ink: r ? inkPayload(inp, r) : undefined,
+      lines: [peakInfo?.headline].filter(Boolean),
+      highlights: [ peakInfo?.peak?.age && { t: '🌟 전성기', d: `${peakInfo.peak.age}${peakInfo.peak.daewoon ? ' · ' + peakInfo.peak.daewoon : ''}` }, peakInfo?.caution?.age && { t: '⚠️ 조심할 때', d: `${peakInfo.caution.age}${peakInfo.caution.daewoon ? ' · ' + peakInfo.caution.daewoon : ''}` }, peakInfo?.message && { t: '💬 핵심 메시지', d: firstSent(peakInfo.message, 120) } ].filter(Boolean),
+      blocks: [ ...(Array.isArray(aiSections) ? aiSections : []).map(sec => ({ t: sec.title, v: sec.verdict || '', b: sec.content || '', g: Array.isArray(sec.basis) ? sec.basis : [] })), peakInfo?.message && { t: '💬 이 사주가 전하는 메시지', b: peakInfo.message } ].filter(Boolean) };
 
     if (!person || !r) return _h('div',{style:{padding:'40px',textAlign:'center',color:'rgba(255,255,255,0.4)',background:'#070514',minHeight:'100vh'}},'데이터 없음');
     return _h('div',{style:{minHeight:'100vh',background:'#070514',paddingBottom:'100px',position:'relative',overflow:'hidden'}},
@@ -11022,7 +11102,7 @@ ${dwBlocks}
         ),
         _h(S('PersonSwitcher', PersonSwitcher), { kind:'roadmap', currentId: person.id }),
         _h('div',{style:{paddingBottom:'14px'}},
-          _h(S('ShareButton', ShareButton),{title:shareData.title,desc:shareData.desc,tag:shareData.tag})
+          _h(S('ShareButton', ShareButton),shareData)
         ),
 
         // 안내 문구
@@ -11081,7 +11161,7 @@ ${dwBlocks}
             _h('p',{style:{color:'#c4b5fd',fontWeight:'700',fontSize:'13px',marginBottom:'2px'}},'🗺️ 결과 공유하기'),
             _h('p',{style:{color:'rgba(255,255,255,0.3)',fontSize:'11px'}},'친구의 인생 지도도 함께 확인해보세요')
           ),
-          _h(S('ShareButton', ShareButton),{title:shareData.title,desc:shareData.desc,tag:shareData.tag,size:'large'})
+          _h(S('ShareButton', ShareButton),{...shareData,size:'large'})
         ),
         _h('div',{style:{background:'rgba(251,191,36,0.06)',border:'1px solid rgba(251,191,36,0.15)',borderRadius:'18px',padding:'14px 18px',display:'flex',alignItems:'center',justifyContent:'space-between',gap:'12px',marginBottom:'20px'}},
           _h('p',{style:{color:'#fbbf24',fontWeight:'700',fontSize:'13px'}},'⭐ 결과 어떠셨나요?'),
@@ -11734,7 +11814,15 @@ ${dwBlocks}
           _h('p',{style:{color:'rgba(255,255,255,0.3)',fontSize:'10px',letterSpacing:'2px',marginBottom:'2px'}},`${year} ${yg.kr}년 신년운세`),
           _h('h1',{style:{color:'white',fontWeight:'900',fontSize:'18px',letterSpacing:'-0.5px',margin:0,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}},`${person.name}님의 ${year}년`)
         ),
-        _h(S('ShareButton', ShareButton),{small:true,title:`${person.name}님의 ${year} ${yg.kr}년 신년운세 — 사주ON`,desc:`${STEM_IMG[dayGanKr]||dayEl} 같은 ${person.name}님의 ${year}년 흐름`,tag:'yearly'})
+        _h(S('ShareButton', ShareButton),{small:true,title:`${person.name}님의 ${year} ${yg.kr}년 신년운세 — 사주ON`,desc:`${STEM_IMG[dayGanKr]||dayEl} 같은 ${person.name}님의 ${year}년 흐름`,tag:'yearly',
+          name: person.name, sub:`${STEM_IMG[dayGanKr]||dayEl} 같은 ${person.name}님의 ${year}년 흐름`, ink: inkPayload(person, r), lines:[ov?.summary].filter(Boolean), chips: ov?.keywords || [],
+          highlights: [ ...(basis?.months || []).filter(m => m.flag === 'focus').slice(0, 2).map(m => { const t = (mo?.months || []).find(x => normMonthKey(x.m, year) === m.key); return { t: `★ ${m.calMonth}월, 주목할 달`, d: t?.theme || firstSent(t?.content) }; }),
+            ...(ov?.actions || []).slice(0, 2).map(a => ({ t: '올해 실천: ' + a.title, d: firstSent(a.detail) })) ],
+          blocks: ov ? [ ov.intake && { t: `${yg.kr}년 기운이 나에게 들어오는 방식`, b: ov.intake }, ov.daewoon && { t: '지금 10년 흐름과 겹치는 올해', b: ov.daewoon },
+            ...(ov.areas || []).map(a => ({ t: ({work:'💼 ',money:'💰 ',relation:'🤝 ',health:'🌿 '}[a.key] || '') + (a.title || ''), b: a.content || '', g: Array.isArray(a.basis) ? a.basis : [] })),
+            ...(basis?.months || []).map(m => { const t = (mo?.months || []).find(x => normMonthKey(x.m, year) === m.key); return t && t.content ? { t: `${m.calMonth}월${m.flag === 'focus' ? ' ★' : m.flag === 'caution' ? ' ⚠️' : ''}${t.theme ? ' — ' + t.theme : ''}`, s: m.range || '', b: t.content } : null; }),
+            (ov.actions || []).length > 0 && { t: `${year}년에 실천할 것`, b: ov.actions.map((a, i) => `${i + 1}. ${a.title}\n${a.detail || ''}`).join('\n\n') },
+            ov.message && { t: `${person.name}님께`, b: ov.message } ].filter(Boolean) : [] })
       ),
       _h(S('PersonSwitcher', PersonSwitcher), { kind:'yearly', currentId: person.id })
     );
