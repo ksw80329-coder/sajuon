@@ -4823,8 +4823,11 @@ ${dayEl === '금' || dayEl === '수' ? '따뜻한 성질의 음식: 생강차, �
 
   // ===== 공유 기능 =====
   const shareResult = async ({ title, desc, tag, lines, score, sub, chips, highlights, ink, name, blocks }) => {
-    const pageUrl = sharedUrl({ k: tag, t: String(title || '').replace(/\s*—\s*사주ON\s*$/, ''), s: sub, l: (lines && lines.length) ? lines : [desc], c: chips, h: highlights, sc: score, n: name, ink });
-    const full = (blocks && blocks.length) ? { k: tag, t: String(title || '').replace(/\s*—\s*사주ON\s*$/, ''), s: sub || '', n: name || '', sc: score, c: chips || [], l: (lines || []).filter(Boolean), ink, b: blocks.filter(x => x && (x.t || x.b)) } : null;
+    // 공유는 심층 풀이 글만 (만세력·오행표·수묵화·근거 풀이는 빼고) — 궁합은 점수 포함
+    const t0 = String(title || '').replace(/\s*—\s*사주ON\s*$/, '');
+    const pageUrl = sharedUrl({ k: tag, t: t0, s: sub, sc: score, n: name });   // 전문 저장 실패 시 짧은 대체 링크
+    const full = (blocks && blocks.length) ? { k: tag, t: t0, s: sub || '', n: name || '', sc: score, c: chips || [], l: (lines || []).filter(Boolean),
+      b: blocks.filter(x => x && (x.t || x.b)).map(x => ({ t: x.t || '', s: x.s || '', v: x.v || '', b: x.b || '' })) } : null;
     if (window.Kakao || full) { setShareReq({ title, desc, button: '결과 보기', url: pageUrl, full }); return; }
     const baseUrl = window.location.href.split('#')[0].split('?')[0];
     const tagMsg = tag==='saju'?'\n\n📜 나도 사주ON에서 무료 사주 받기':tag==='yearly'?'\n\n🌟 나도 사주ON에서 신년운세 확인하기':tag==='compat'?'\n\n💕 나도 사주ON에서 궁합 확인하기':tag==='roadmap'?'\n\n🗺️ 나도 사주ON에서 대운 인생지도 보기':'';
@@ -6129,12 +6132,13 @@ ${dayEl === '금' || dayEl === '수' ? '따뜻한 성질의 음식: 생강차, �
     const q = shareReq; const [busy, setBusy] = React.useState('');
     const [kimg, setKimg] = React.useState(undefined);   // undefined: 준비 중, null: 기본 이미지, {url..}: 결과 이미지
     const [surl, setSurl] = React.useState(undefined);   // 전문 링크 (준비 중이면 undefined)
+    const [serr, setSerr] = React.useState('');
     React.useEffect(() => { let dead = false;
       if (!q) return; if (!q.full) { setSurl(q.url); return; }
-      setSurl(undefined);
+      setSurl(undefined); setSerr('');
       saveFullShare(q.full).then(id => { if (!dead) setSurl(siteBase().replace(/\/$/, '') + '/?s=' + id + '#shared'); })
-        .catch(e => { console.warn('전문 공유 저장 실패 → 요약 링크로', e); track('share_full_fail'); if (!dead) setSurl(q.url); });
-      const t = setTimeout(() => { if (!dead) setSurl(v => v === undefined ? q.url : v); }, 10000);
+        .catch(e => { console.warn('전문 공유 저장 실패 → 요약 링크로', e); track('share_full_fail'); if (!dead) { setSerr(String((e && (e.code || e.message)) || e).slice(0, 80)); setSurl(q.url); } });
+      const t = setTimeout(() => { if (!dead) setSurl(v => { if (v === undefined) { setSerr('시간 초과'); return q.url; } return v; }); }, 10000);
       return () => { dead = true; clearTimeout(t); }; }, [q]);
     React.useEffect(() => { let dead = false;
       if (!q || !q.makeBlob || !kakaoReady()) { setKimg(null); return; }
@@ -6172,6 +6176,8 @@ ${dayEl === '금' || dayEl === '수' ? '따뜻한 성질의 음식: 생강차, �
         _h('div', { style:{width:'40px',height:'4px',borderRadius:'2px',background:'rgba(35,31,28,0.2)',margin:'0 auto 14px'} }),
         _h('p', { style:{fontFamily:'"Noto Serif KR",serif',fontWeight:900,fontSize:'17px',margin:'0 0 4px',color:'#231F1C'} }, '결과 보내기'),
         _h('p', { style:{fontSize:'12px',color:'#6B6056',margin:'0 0 14px'} }, '받은 사람은 링크를 누르면 이 결과를 바로 볼 수 있어요'),
+        q.full && surl === undefined && _h('p', { style:{fontSize:'12px',color:'#9C7631',margin:'-8px 0 12px'} }, '전체 풀이 링크를 만드는 중…'),
+        q.full && serr && _h('p', { style:{fontSize:'12px',color:'#B5382A',margin:'-8px 0 12px',lineHeight:1.5,wordBreak:'keep-all'} }, `전체 풀이 링크를 만들지 못해서, 제목만 담긴 링크로 보내져요. (오류: ${serr})`),
         btn('kakao', (kimg === undefined || surl === undefined) ? '💬 카카오톡 준비 중…' : '💬 카카오톡으로 보내기', q.makeBlob ? '결과 이미지와 링크가 함께 가요' : '결과 링크가 카드로 가요', (kimg === undefined || surl === undefined) ? (() => {}) : viaKakao, { background:'#FEE500', border:'none', opacity: kimg === undefined ? 0.6 : 1 }),
         q.makeBlob && btn('image', '🖼️ 이미지로 저장 · 인스타 등', '이미지를 저장하거나 다른 앱으로 보내요', viaImage),
         btn('link', surl === undefined ? '🔗 링크 준비 중…' : '🔗 링크 복사하기', null, surl === undefined ? (() => {}) : viaLink),
@@ -7884,7 +7890,6 @@ timing은 2~3개, do·dont는 각각 2~3개, basis는 3~5개.`;
 
     const displaySections = Array.isArray(aiSections) ? aiSections : null;
     const sajuShareExtra = { name: inp.name, sub: `${inp.name}님은 ${STEM_IMG[dayGanKr] || dayEl} 같은 사람`, ink: inkPayload(inp, r),
-      lines: [(()=>{ try { return r.fe ? feSummary(inp.name, r.fe) : ''; } catch (e) { return ''; } })()].filter(Boolean),
       highlights: (displaySections || []).slice(0, 4).map(sec => ({ t: sec.title, d: sec.verdict || firstSent(sec.content) })),
       blocks: (displaySections || []).map(sec => ({ t: sec.title, v: sec.verdict || '', b: sec.content || '', g: Array.isArray(sec.basis) ? sec.basis : [] })) };
 
