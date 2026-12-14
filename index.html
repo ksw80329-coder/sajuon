@@ -2870,8 +2870,22 @@ function App() {
     if ((tossPaymentKey || isPaymentSuccess || impUid || isTossComplete) && (tossOrderId || isPaymentSuccess || merchantUid || tossOrderIdDirect || isTossComplete)) {
       // localStorage에서 pending 결제 정보 복원
       try {
-        const pending = JSON.parse(sessionStorage.getItem('sajuon_pending_payment') || 'null');
-        sessionStorage.removeItem('sajuon_pending_payment');
+        const readP = (st) => { try { return JSON.parse(st.getItem('sajuon_pending_payment') || 'null'); } catch (e) { return null; } };
+        let pending = readP(sessionStorage) || readP(localStorage);
+        try { sessionStorage.removeItem('sajuon_pending_payment'); localStorage.removeItem('sajuon_pending_payment'); } catch (e) {}
+        const orderRef = merchantUid || urlParams.get('orderNo') || tossOrderIdDirect || '';
+        if (pending && merchantUid && pending.orderId && pending.orderId !== merchantUid) pending = null;              // 다른 결제의 정보면 쓰지 않음
+        if (pending && pending.savedAt && Date.now() - pending.savedAt > 6 * 3600 * 1000) pending = null;      // 너무 오래된 정보
+        if (!pending && (impUid || orderRef) && urlParams.get('imp_success') !== 'false') {
+          // 결제는 됐는데 어떤 상품인지 기억이 없는 경우 → 조용히 넘어가지 않고 알리고, 운영자에게 자동 접수
+          const ref = impUid || orderRef;
+          try { localStorage.setItem('sajuon::unclaimed_payment', JSON.stringify({ ref, at: Date.now() })); } catch (e) {}
+          _waitFirestore(8000).then(fs => fs && fs.collection(DEV_FLAG ? 'dev_inquiries' : 'inquiries').add({
+            kind: 'error', fields: { msg: '결제 후 상품 정보 없음(자동 접수)', ref: String(ref).slice(0, 200) },
+            email: (session?.email || 'none').slice(0, 200), userKey: String(session?.key || '').slice(0, 200), recentPurchases: '',
+            page: location.href.slice(0, 300), ua: navigator.userAgent.slice(0, 300), status: 'new', createdAt: Date.now() })).catch(() => {});
+          setTimeout(() => alert(`결제는 접수됐는데, 어떤 상품인지 정보를 찾지 못했어요.\n운영자에게 자동으로 알렸으니 확인 후 처리해 드릴게요.\n(결제번호: ${ref})`), 600);
+        }
         if (pending) {
           // paymentProduct 복원 후 handlePaymentComplete 실행
           setPaymentProduct(pending.product);
@@ -2881,6 +2895,7 @@ function App() {
             // 토스페이 직가맹: 서버에 승인 요청 후 충전
             // (예전 토스페이먼츠 직접 승인 경로는 제거 — 아래에서 서버 검증만 거쳐 지급)
             const verifyAndComplete = async () => {
+              if (urlParams.get('imp_success') === 'false') { const em = urlParams.get('error_msg'); alert(em && !/취소|cancel/i.test(em) ? `결제가 완료되지 않았어요.\n(${em})` : '결제가 취소되었어요.'); return; }
               // 0) 토스페이 직가맹 - autoExecute:true로 이미 승인됨, 바로 통과
               if (isTossComplete) {
                 const orderNo = urlParams.get('orderNo') || tossConfirmOrderId || pending.orderId;
@@ -3024,7 +3039,11 @@ function App() {
                 setScreen('keycard-result');
               }
             };
-            verifyAndComplete();
+            verifyAndComplete().finally(() => {
+              // 돌아온 직후 계정 동기화와 겹쳐 방금 받은 상품이 덮이는 것 방지 → 잠시 뒤 다시 맞춤
+              const k = session?.key || userKey;
+              if (k) { setTimeout(() => syncAccountFromCloud(k), 4000); setTimeout(() => syncAccountFromCloud(k), 12000); }
+            });
           }, 100);
         }
       } catch(e) { console.error('결제 복원 실패:', e); }
@@ -5095,6 +5114,12 @@ ${dayEl === '금' || dayEl === '수' ? '따뜻한 성질의 음식: 생강차, �
     setPurchaseConfirm({ product, onConfirm: () => { setPurchaseConfirm(null); _doPurchase(product); } });
   };
 
+  // 결제 정보는 탭 저장소 + 기기 저장소 둘 다에 남김 (결제 앱에서 돌아올 때 새 탭으로 열려도 이어서 처리)
+  const savePendingPayment = (d) => {
+    const v = JSON.stringify({ ...d, savedAt: Date.now() });
+    try { sessionStorage.setItem('sajuon_pending_payment', v); } catch(e) {}
+    try { localStorage.setItem('sajuon_pending_payment', v); } catch(e) {}
+  };
   // 결제 후 페이지가 새로 열려도(모바일) 구매를 마무리할 수 있게 필요한 정보를 저장
   const buildPendingData = (product, orderId) => {
     const { compatPerson1, compatPerson2, compatRelation, currentInput, currentResult, savedSaju } = _latest.current || {};
@@ -5140,7 +5165,7 @@ ${dayEl === '금' || dayEl === '수' ? '따뜻한 성질의 음식: 생강차, �
 
     // 모바일 리디렉션 대비 결제 정보 sessionStorage 저장
     const pendingData = buildPendingData(product, orderId);
-    try { sessionStorage.setItem('sajuon_pending_payment', JSON.stringify(pendingData)); } catch(e) {}
+    savePendingPayment(pendingData);
 
     window.IMP.request_pay({
       ...payConfig,
@@ -5198,7 +5223,7 @@ ${dayEl === '금' || dayEl === '수' ? '따뜻한 성질의 음식: 생강차, �
     if (!PAYMENT_WORKER) { alert('결제 서버 설정이 필요합니다.'); if(onCancel) onCancel(); return; }
     const orderId = `SAJUON_${Date.now()}_${Math.random().toString(36).slice(2,7)}`;
     const pendingData = buildPendingData(product, orderId);
-    try { sessionStorage.setItem('sajuon_pending_payment', JSON.stringify(pendingData)); } catch(e) {}
+    savePendingPayment(pendingData);
     fetch(`${PAYMENT_WORKER}/toss-pay-create`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -5246,7 +5271,7 @@ ${dayEl === '금' || dayEl === '수' ? '따뜻한 성질의 음식: 생강차, �
     if (userKey) saveUserData(userKey, 'purchases', updatedPurchases);
         
     if (prod.type === 'bundle') {   // 상세 사주 + 신년운세 묶음
-      const person = savedSaju.find(s => String(s.id) === String(yearlyPerson));
+      const person = savedSaju.find(s => String(s.id) === String(prod.personId ?? yearlyPerson));
       if (person) {
         const inp = { name: person.name, gender: person.gender, calendar: person.calendar, year: person.year, month: person.month, day: person.day, hour: person.hour, minute: person.minute };
         const res = person.result || analyzeSaju(person.year, person.month, person.day, person.hour, person.minute, (person.calendar === '음력' || person.isLunar === true), person.isLeapMonth || false);
